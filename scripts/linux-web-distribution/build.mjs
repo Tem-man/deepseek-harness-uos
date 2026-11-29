@@ -12,8 +12,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync,
-  readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync,
+  readdirSync, readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
@@ -142,6 +142,26 @@ function materializeExternalLinks(root, work) {
     materialized++
   }
   return { materialized, removed }
+}
+
+/**
+ * Make container-produced files readable by the host user that archives them.
+ * Some Python wheels ship 0700 directories, and files copied by the container's
+ * root become root-owned; the host then hits EACCES while building the deb and
+ * portable archive. Existing executable bits are preserved.
+ * @param {string} root Directory tree to normalize.
+ * @returns {void}
+ */
+function makeReadable(root) {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name)
+    if (entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) {
+      chmodSync(path, (statSync(path).mode & 0o777) | 0o055)
+      makeReadable(path)
+    }
+    else if (entry.isFile()) chmodSync(path, (statSync(path).mode & 0o777) | 0o044)
+  }
 }
 
 /**
@@ -309,6 +329,7 @@ async function containerStage(work, version) {
     writeFileSync(join(bin, name), readFileSync(join(RESOURCES, name)), { mode: 0o755 })
   }
   symlinkSync(join('..', 'primary-runtime', 'dependencies', 'node', 'bin', 'node'), join(bin, 'node'))
+  makeReadable(payload)
   assertNoEscapingLinks(payload)
   process.stdout.write('linux-web: running ABI gate and Web smoke\n')
 
