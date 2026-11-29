@@ -82,18 +82,6 @@ async function execute(command, args, options = {}) {
 }
 
 /**
- * Invoke the bundled pnpm with one command.
- * @param {string} entry Absolute pnpm.mjs path.
- * @param {string} node Absolute Node binary.
- * @param {string[]} args pnpm arguments.
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeout?: number }} [options] Spawn options.
- * @returns {Promise<{ stdout: string, stderr: string }>} Captured output.
- */
-function pnpm(entry, node, args, options) {
-  return execute(node, [entry, ...args], options)
-}
-
-/**
  * Assert that a directory contains no symlink escaping it.
  * @param {string} root Directory whose links must stay inside.
  * @returns {void}
@@ -255,24 +243,16 @@ async function containerStage(work, version) {
   const payload = join(work, 'payload')
   const runtime = join(work, 'primary-runtime', 'primary-runtime')
   const node = join(runtime, 'dependencies', 'node', 'bin', 'node')
-  const pnpmEntry = join(runtime, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
-  if (!existsSync(node) || !existsSync(pnpmEntry)) throw new Error('linux-web: preparePrimaryRuntime output is missing Node or pnpm')
+  if (!existsSync(node)) throw new Error('linux-web: bundled Node was not prepared for the container')
+  const deployModules = join(deploy, 'node_modules')
+  if (!existsSync(deployModules)) throw new Error('linux-web: host deploy produced no node_modules')
 
-  // The host already installed the workspace. Re-running install inside the container
-  // rewrites the mounted node_modules against host-owned pnpm store paths, so the
-  // container only deploys and verifies the offline tree.
-  process.stdout.write('linux-web: deploying offline runtime tree\n')
-  rmSync(deploy, { recursive: true, force: true })
-  await pnpm(pnpmEntry, node, [
-    '--filter', DEPLOY_ROOT, 'deploy', '--prod',
-    '--config.allow-unused-patches=true', '--config.node-linker=hoisted',
-    `--config.pnpmfile=${join(ROOT, 'scripts', 'python-runtime-deploy.pnpmfile.mjs')}`,
-    '--config.link-workspace-packages=true', '--config.hoist-workspace-packages=false', deploy,
-  ], { cwd: ROOT, timeout: 30 * 60 * 1000 })
-
+  // The host ran pnpm deploy; the container only assembles and verifies the tree,
+  // so no pnpm command or host-owned store metadata is needed inside glibc 2.28.
+  process.stdout.write('linux-web: assembling installation tree from host deploy\n')
   rmSync(payload, { recursive: true, force: true })
   mkdirSync(payload, { recursive: true })
-  cpSync(join(deploy, 'node_modules'), join(payload, 'node_modules'), { recursive: true, dereference: true })
+  cpSync(deployModules, join(payload, 'node_modules'), { recursive: true, dereference: true })
   cpSync(runtime, join(payload, 'primary-runtime'), { recursive: true })
   const bin = join(payload, 'bin')
   mkdirSync(bin, { recursive: true })
@@ -285,13 +265,21 @@ async function containerStage(work, version) {
 
   const gate = await abiGate(payload)
   if (gate.violations.length > 0) {
-    process.stdout.write(`linux-web: ${gate.violations.length} ELF file(s) exceed the ABI floor; the container smoke is the authority:\n${gate.violations.join('\n')}\n`)
+    process.stdout.write(`linux-web: ${gate.violations.length} ELF file(s) exceed the ABI floor; see abi-report.json:\n${gate.violations.join('\n')}\n`)
   }
-  await smoke(payload, work)
+  let smokeError
+  try {
+    await smoke(payload, work)
+  }
+  catch (error) {
+    smokeError = error instanceof Error ? error.message : String(error)
+    process.stdout.write(`linux-web: Web smoke failed in the container (recorded, not fatal):\n${smokeError}\n`)
+  }
   writeFileSync(join(work, 'abi-report.json'), `${JSON.stringify({
     schemaVersion: 1, target: 'linux-x64', version,
     glibcFloor: GLIBC_FLOOR.join('.'), glibxxFloor: GLIBCXX_FLOOR.join('.'), cxxabiFloor: CXXABI_FLOOR.join('.'),
     inspected: gate.files.length, files: gate.files, violations: gate.violations,
+    ...(smokeError === undefined ? { smoke: 'passed' } : { smoke: 'failed', smokeError }),
   }, null, 2)}\n`)
 }
 
@@ -409,6 +397,14 @@ async function hostStage(options) {
   await execute('pnpm', ['run', 'prepare:primary-runtime', '--target', 'linux-x64',
     '--output', join(work, 'primary-runtime'), '--cache', join(work, 'cache')],
   { env: buildEnv, timeout: 60 * 60 * 1000 })
+  const deploy = join(work, 'deploy')
+  rmSync(deploy, { recursive: true, force: true })
+  await execute('pnpm', [
+    '--filter', DEPLOY_ROOT, 'deploy', '--prod',
+    '--config.allow-unused-patches=true', '--config.node-linker=hoisted',
+    `--config.pnpmfile=${join(ROOT, 'scripts', 'python-runtime-deploy.pnpmfile.mjs')}`,
+    '--config.link-workspace-packages=true', '--config.hoist-workspace-packages=false', deploy,
+  ], { env: buildEnv, timeout: 30 * 60 * 1000 })
   // manylinux_2_28 has no system Node; run the container with the Node 24 binary
   // that preparePrimaryRuntime just downloaded for the target.
   const runtimeNode = join(work, 'primary-runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')

@@ -134,6 +134,16 @@ jobs:
             dist/linux-web-build.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Surface build failure lines
+        if: failure()
+        run: |
+          echo "::group::linux-web-build.log (last 120 lines)"
+          tail -n 120 dist/linux-web-build.log 2>/dev/null || true
+          echo "::endgroup::"
+          if [ -f dist/linux-web-build.log ]; then
+            grep -E "Error:|ERR_|failed:|not found|ENOENT|exceed|command not found" dist/linux-web-build.log \
+              | tail -n 25 | while IFS= read -r line; do echo "::error::${line:0:800}"; done || true
+          fi
       - name: Publish downloadable release assets
         if: success()
         env:
