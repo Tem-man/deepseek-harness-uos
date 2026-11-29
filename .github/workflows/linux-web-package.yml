@@ -1,6 +1,8 @@
 name: Package Web · Linux · x64
 
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
       source_ref:
@@ -45,10 +47,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
-      PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
+      PACKAGE_SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
+      PACKAGE_VERSION_MODE: ${{ inputs.version_mode || 'build-number' }}
       PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
-      DSH_PACKAGING_PRESET: ${{ inputs.preset }}
+      DSH_PACKAGING_PRESET: ${{ inputs.preset || 'test' }}
       DSH_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v7.0.1
@@ -56,7 +58,7 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || github.ref_name }}
       - name: Validate selected source
         run: >-
           node -e "const fs=require('node:fs'); const cp=require('node:child_process');
@@ -98,7 +100,7 @@ jobs:
           retention-days: 14
           overwrite: true
       - name: Retain portable archive
-        if: ${{ inputs.portable }}
+        if: ${{ github.event_name == 'push' || inputs.portable }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz

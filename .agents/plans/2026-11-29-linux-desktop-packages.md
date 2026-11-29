@@ -184,8 +184,8 @@ exec "$here/../primary-runtime/dependencies/node/bin/node" \
 
 ```
 name: Package Web · Linux · x64
-on: workflow_dispatch (inputs: source_ref, preset, version_mode, build_version,
-                                compression_level, portable)
+on: push (branches: [master]) + workflow_dispatch
+    (inputs: source_ref, preset, version_mode, build_version, portable)
 permissions: contents: read
 concurrency: { group: linux-web-package, cancel-in-progress: false }
 
@@ -292,7 +292,7 @@ jobs:
 | Q6 | deb 内 `/usr/bin/dsh` | **是**，`postinst` 建 `dsh` 与 `dsh-web`，`postrm` 清理 |
 | Q7 | 产物命名 | **固定 `…-linux-amd64.deb` 与 `…-linux-x64-portable.tar.gz`**，CI 断言 |
 | Q8 | 文档落位 | 保留本计划于 `.agents/plans/`；实施时另写 `proposed/process/` **Agent Note 三件套**（英文 + `.zh.md` + `.i18n.yaml`）并更新双语 README |
-| Q9 | 触发方式 | **仅 `workflow_dispatch`**，与现有打包 workflow 一致 |
+| Q9 | 触发方式 | **`master` push 自动触发 + `workflow_dispatch`**。仓库默认分支是 `main` 且与 `master` 无共同祖先，新 workflow 无法在默认分支注册，纯手动 dispatch 不可用；加 push 触发后推送即开始完整构建，不需要 token 或 UI 点击 |
 | Q10 | 本地 SenseVoice 降级 | **用户已接受**；Web 版由 ABI 门禁决定是否需从安装树排除越界模块，不通过改实验包实现 |
 | **Q11（新）** | Electron 44 No-Go 后的产品形态 | **去掉 Electron 壳，改做 `dsh web` + 系统浏览器的 Web 版发行包**（用户拍板）；不降级 Electron 到 22，不做私有 sysroot |
 | **Q12（新）** | 是否先做最小包验证 | **用户明确跳过**，直接以完整 CI 构建作为验证手段；CI 首次运行即承担 ABI 与启动冒烟 |
