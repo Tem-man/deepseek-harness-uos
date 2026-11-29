@@ -1,0 +1,127 @@
+name: Package Web · Linux · x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '打包源码：test 支持仓库内分支或 dsh-v* tag；production 仅支持 master 或 dsh-v* tag'
+        type: string
+        default: master
+        required: true
+      preset:
+        description: '打包环境：test 或 production；决定 version_mode 的默认值'
+        type: choice
+        options: [test, production]
+        default: test
+        required: true
+      version_mode:
+        description: '版本模式：default 按环境自动选择；follow-dsh 跟随产品版本；build-number 追加构建编号；manual 手填'
+        type: choice
+        options: [default, follow-dsh, build-number, manual]
+        default: default
+        required: true
+      build_version:
+        description: '手动版本号：仅 manual 时填写完整版本；须为产品原版本或受支持的预发布后缀'
+        type: string
+        default: ''
+        required: false
+      portable:
+        description: '同时产出免安装 tar.gz；关闭时只产出 deb'
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-web-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    outputs:
+      version: ${{ steps.settings.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
+      PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
+      PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
+      DSH_PACKAGING_PRESET: ${{ inputs.preset }}
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+          clean: true
+          ref: ${{ inputs.source_ref }}
+      - name: Validate selected source
+        run: >-
+          node -e "const fs=require('node:fs'); const cp=require('node:child_process');
+          const ref=process.env.PACKAGE_SOURCE_REF; const preset=process.env.DSH_PACKAGING_PRESET;
+          if(!['test','production'].includes(preset)) throw Error('Unknown packaging preset');
+          const tag=/^dsh-v[0-9][0-9A-Za-z.-]*$/.test(ref);
+          if(preset==='production' && ref!=='master' && !tag) throw Error('Production source must be master or dsh-v*');
+          if(tag) { const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;
+          if(ref!=='dsh-v'+v) throw Error('Source tag must match product version');
+          const tagged=cp.execFileSync('git',['rev-parse','--verify','refs/tags/'+ref+'^{commit}'],{encoding:'utf8'}).trim();
+          const head=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+          if(tagged!==head) throw Error('Checkout does not match source tag'); }
+          else { const branch=cp.execFileSync('git',['rev-parse','--abbrev-ref','HEAD'],{encoding:'utf8'}).trim();
+          if(branch==='HEAD' || branch!==ref || ref.startsWith('refs/')) throw Error('Select a branch in this repository, not a SHA or PR ref'); }"
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Resolve build version
+        id: settings
+        run: node scripts/linux-web-distribution/prepare-linux-web-ci.mjs
+      - name: Check packaging configuration
+        run: node scripts/linux-web-distribution/build.mjs --check --version ${{ steps.settings.outputs.version }}
+      - name: Build deb and portable archive
+        env:
+          DSH_CLIENT_VERSION: ${{ steps.settings.outputs.version }}
+        run: node scripts/linux-web-distribution/build.mjs --version ${{ steps.settings.outputs.version }} --out dist/linux-web/out
+      - name: Retain deb installer
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb
+          path: dist/linux-web/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - name: Retain portable archive
+        if: ${{ inputs.portable }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz
+          path: dist/linux-web/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - name: Retain checksums and ABI report
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: linux-web-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/linux-web/out/SHA256SUMS
+            dist/linux-web/abi-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain build diagnostics
+        if: always() && steps.checkout.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: linux-web-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/linux-web/abi-report.json
+          if-no-files-found: warn
+          retention-days: 14

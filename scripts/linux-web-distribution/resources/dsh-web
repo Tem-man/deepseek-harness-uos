@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start the local Web application and open it in the default browser.
+set -e
+launcher=$0
+while [ -L "$launcher" ]; do
+  directory=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher=$directory/$target ;;
+  esac
+done
+root=$(CDPATH= cd -- "$(dirname -- "$launcher")/.." && pwd -P)
+exec "$root/primary-runtime/dependencies/node/bin/node" \
+  "$root/node_modules/@deepseek-ai/dsh/lib/bin.js" web "$@"

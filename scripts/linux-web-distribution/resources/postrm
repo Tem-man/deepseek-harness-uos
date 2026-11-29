@@ -1,0 +1,14 @@
+#!/bin/sh
+# Remove only the links this package created.
+set -e
+for name in dsh dsh-web; do
+  link=/usr/bin/$name
+  if [ -L "$link" ]; then
+    case "$(readlink "$link")" in
+      /opt/deepseek-harness/*) rm -f "$link" ;;
+    esac
+  fi
+done
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications 2>/dev/null || true
+fi
