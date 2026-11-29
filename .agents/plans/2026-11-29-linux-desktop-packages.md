@@ -287,7 +287,7 @@ jobs:
 | Q1 | 目标机与基线 | **UOS Desktop 20 Professional 1070，glibc 2.28（实测），Debian 10 底座**；`GLIBCXX_3.4.25` / `CXXABI_1.3.11` / GCC 8.3.0 已实测 |
 | Q2 | 免安装包形态 | **仅 `tar.gz` 目录包**，不做 AppImage |
 | Q3 | CPython / runtime 载荷 | **全内建**，P3 记录体积，超 500 MB 单独评审 |
-| Q4 | COS / 官网 / 自动更新 | **本期不接**，只上传 Actions Artifacts |
+| Q4 | COS / 官网 / 自动更新 | **本期不接** COS 渠道与自动更新；产物除 Actions Artifacts 外，同时上传到 GitHub Release 固定标签 `linux-web-latest`，提供无需翻 Actions 的固定下载入口 |
 | Q5 | runner | **hosted `ubuntu-24.04` + 容器内构建**；归档在宿主；`container:` 不可用时改显式 `docker run` |
 | Q6 | deb 内 `/usr/bin/dsh` | **是**，`postinst` 建 `dsh` 与 `dsh-web`，`postrm` 清理 |
 | Q7 | 产物命名 | **固定 `…-linux-amd64.deb` 与 `…-linux-x64-portable.tar.gz`**，CI 断言 |

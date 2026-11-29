@@ -42,6 +42,8 @@ concurrency:
 
 jobs:
   package:
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.settings.outputs.version }}
     runs-on: ubuntu-24.04
@@ -89,7 +91,10 @@ jobs:
       - name: Build deb and portable archive
         env:
           DSH_CLIENT_VERSION: ${{ steps.settings.outputs.version }}
-        run: node scripts/linux-web-distribution/build.mjs --version ${{ steps.settings.outputs.version }} --out dist/linux-web/out
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          node scripts/linux-web-distribution/build.mjs --version ${{ steps.settings.outputs.version }} --out dist/linux-web/out 2>&1 | tee dist/linux-web-build.log
       - name: Retain deb installer
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -124,6 +129,22 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: linux-web-logs-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/linux-web/abi-report.json
+          path: |
+            dist/linux-web/abi-report.json
+            dist/linux-web-build.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Publish downloadable release assets
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.settings.outputs.version }}
+        run: |
+          tag=linux-web-latest
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "Linux Web (latest)" \
+              --notes "Automated Linux x86_64 Web distribution build. See SHA256SUMS for integrity."
+          gh release upload "$tag" \
+            "dist/linux-web/out/deepseek-harness-$VERSION-linux-amd64.deb" \
+            "dist/linux-web/out/deepseek-harness-$VERSION-linux-x64-portable.tar.gz" \
+            "dist/linux-web/out/SHA256SUMS" --clobber

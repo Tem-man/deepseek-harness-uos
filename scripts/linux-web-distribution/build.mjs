@@ -397,8 +397,12 @@ async function hostStage(options) {
   await execute('pnpm', ['run', 'prepare:primary-runtime', '--target', 'linux-x64',
     '--output', join(work, 'primary-runtime'), '--cache', join(work, 'cache')],
   { env: buildEnv, timeout: 60 * 60 * 1000 })
+  // manylinux_2_28 has no system Node; run the container with the Node 24 binary
+  // that preparePrimaryRuntime just downloaded for the target.
+  const runtimeNode = join(work, 'primary-runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
+  if (!existsSync(runtimeNode)) throw new Error('linux-web: bundled Node was not prepared for the container')
   await execute('docker', ['run', '--rm', '-v', `${ROOT}:${ROOT}`, '-w', ROOT, IMAGE,
-    'node', join(import.meta.dirname, 'build.mjs'), '--stage', 'container',
+    runtimeNode, join(import.meta.dirname, 'build.mjs'), '--stage', 'container',
     '--work', work, '--version', version], { timeout: 90 * 60 * 1000 })
   const deb = await buildDeb(work, version, out)
   const portable = await buildPortable(work, version, out)
