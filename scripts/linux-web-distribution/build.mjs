@@ -106,6 +106,45 @@ function assertNoEscapingLinks(root) {
 }
 
 /**
+ * Replace links that leave the installation tree with their target contents.
+ * pnpm deploy leaves .bin shims as absolute links back into the staging tree,
+ * and cpSync can rewrite relative links to source-relative paths; neither may
+ * be archived. Links already inside the tree are kept as-is.
+ * @param {string} root Installation tree.
+ * @param {string} work Build work directory containing the deploy staging tree.
+ * @returns {{ materialized: number, removed: number }} Counts of replaced and dropped links.
+ */
+function materializeExternalLinks(root, work) {
+  const realRoot = realpathSync(root)
+  const realWork = realpathSync(work)
+  /** @type {string[]} */
+  const links = []
+  /** @param {string} directory */
+  const visit = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name)
+      if (entry.isSymbolicLink()) { links.push(path); continue }
+      if (entry.isDirectory()) visit(path)
+    }
+  }
+  visit(root)
+  let materialized = 0
+  let removed = 0
+  for (const link of links) {
+    let target
+    try { target = realpathSync(link) }
+    catch { rmSync(link, { force: true }); removed++; continue }
+    if (target === realRoot || target.startsWith(realRoot + sep)) continue
+    if (!target.startsWith(realWork + sep)) { rmSync(link, { force: true }); removed++; continue }
+    const info = statSync(target)
+    rmSync(link, { force: true })
+    cpSync(target, link, { recursive: info.isDirectory(), dereference: true })
+    materialized++
+  }
+  return { materialized, removed }
+}
+
+/**
  * Compare a dotted symbol version against a floor.
  * @param {string} value Dotted version such as 2.34.
  * @param {number[]} floor Maximum accepted version.
@@ -254,6 +293,8 @@ async function containerStage(work, version) {
   mkdirSync(payload, { recursive: true })
   cpSync(deployModules, join(payload, 'node_modules'), { recursive: true, dereference: true })
   cpSync(runtime, join(payload, 'primary-runtime'), { recursive: true })
+  const links = materializeExternalLinks(payload, work)
+  process.stdout.write(`linux-web: materialized ${links.materialized} external link(s), removed ${links.removed}\n`)
   const bin = join(payload, 'bin')
   mkdirSync(bin, { recursive: true })
   for (const name of ['dsh', 'dsh-web']) {
