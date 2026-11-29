@@ -24,6 +24,9 @@ Capability notes
   native Electron window. There is no system tray icon and no dsh:// URL
   scheme registration. Local SenseVoice speech recognition is unavailable on
   glibc 2.28 systems; the cloud speech provider remains available.
+  The bundled abi-report.json lists any optional native modules whose symbol
+  requirements exceed this system's glibc; those capabilities may be
+  unavailable, while the Web interface and cloud-backed features still work.
 
 Updates and integrity
   This package has no automatic updater and is not code-signed. Download a

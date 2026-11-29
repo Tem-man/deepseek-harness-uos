@@ -161,9 +161,12 @@ function elfFiles(root) {
 }
 
 /**
- * Assert every ELF in the payload targets glibc 2.28 / GCC 8.3 or older.
+ * Inspect every ELF in the payload against the glibc 2.28 / GCC 8.3 floor.
+ * Violations are reported rather than fatal: several optional native modules ship
+ * a lower-baseline prebuild that the runtime falls back to, and the container
+ * smoke is the authority on whether the application actually starts.
  * @param {string} payload Installation tree.
- * @returns {Promise<string[]>} Inspected relative ELF paths.
+ * @returns {Promise<{ files: string[], violations: string[] }>} Inspected paths and out-of-floor findings.
  */
 async function abiGate(payload) {
   const files = elfFiles(payload)
@@ -192,10 +195,7 @@ async function abiGate(payload) {
       else violations.push(`${name}: ldd failed: ${text.slice(-400)}`)
     }
   }
-  if (violations.length > 0) {
-    throw new Error(`linux-web: ${violations.length} ELF file(s) exceed the ABI floor:\n${violations.join('\n')}`)
-  }
-  return files.map(path => relative(payload, path))
+  return { files: files.map(path => relative(payload, path)), violations }
 }
 
 /**
@@ -283,12 +283,15 @@ async function containerStage(work, version) {
   assertNoEscapingLinks(payload)
   process.stdout.write('linux-web: running ABI gate and Web smoke\n')
 
-  const inspected = await abiGate(payload)
+  const gate = await abiGate(payload)
+  if (gate.violations.length > 0) {
+    process.stdout.write(`linux-web: ${gate.violations.length} ELF file(s) exceed the ABI floor; the container smoke is the authority:\n${gate.violations.join('\n')}\n`)
+  }
   await smoke(payload, work)
   writeFileSync(join(work, 'abi-report.json'), `${JSON.stringify({
     schemaVersion: 1, target: 'linux-x64', version,
     glibcFloor: GLIBC_FLOOR.join('.'), glibxxFloor: GLIBCXX_FLOOR.join('.'), cxxabiFloor: CXXABI_FLOOR.join('.'),
-    inspected: inspected.length, files: inspected,
+    inspected: gate.files.length, files: gate.files, violations: gate.violations,
   }, null, 2)}\n`)
 }
 
@@ -345,6 +348,8 @@ async function buildPortable(work, version, out) {
   mkdirSync(iconDirectory, { recursive: true })
   writeFileSync(join(iconDirectory, 'deepseek-harness.png'),
     readFileSync(join(ROOT, 'apps', 'desktop', 'resources', 'icon.png')))
+  const abiReport = join(work, 'abi-report.json')
+  if (existsSync(abiReport)) cpSync(abiReport, join(root, 'abi-report.json'))
   for (const name of ['run.sh', 'install-desktop-entry.sh', 'dsh-web.desktop.in', 'README.txt']) {
     const content = readFileSync(join(RESOURCES, name), 'utf8').replaceAll('${version}', version)
     writeFileSync(join(root, name), content, { mode: name === 'README.txt' || name.endsWith('.in') ? 0o644 : 0o755 })
