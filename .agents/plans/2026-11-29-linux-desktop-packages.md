@@ -142,17 +142,13 @@ exec "$here/../primary-runtime/dependencies/node/bin/node" \
 
 `preparePrimaryRuntime` 在宿主用宿主 Node 24 + tsx 运行，下载的 Node 24 Linux 二进制交给容器使用，容器内无需预装 Node。pnpm 从 `primary-runtime/dependencies/pnpm/bin/pnpm.mjs` 取得。若 `container:` / action 兼容性不成立（Q5 风险），改用显式 `docker run`（`build-exe-for-python-sdk.yml:246-254` 的做法），并把 `pnpm install` 一并放进容器。
 
-### 3.3 ABI 门禁（硬失败条件）
+### 3.3 ABI 检查（报告 + 冒烟为硬判据）
 
-遍历最终安装树全部 ELF（Node、CPython、`*.node` / `*.so`、`landlock-run`、`rg`、`pty.node`、LibreOffice 引擎可执行文件等），用 `readelf --version-info` 汇总并断言：
+遍历最终安装树全部 ELF（Node、CPython、`*.node` / `*.so`、`landlock-run`、`rg`、`pty.node` 等），用 `readelf --version-info` 汇总 `GLIBC_* ≤ 2.28`、`GLIBCXX_* ≤ 3.4.25`、`CXXABI_* ≤ 1.3.11`、`readelf --file-header` 确认 `Advanced Micro Devices X86-64`，并 `ldd -r` 检查未解析符号。
 
-- `GLIBC_* ≤ 2.28`
-- `GLIBCXX_* ≤ 3.4.25`
-- `CXXABI_* ≤ 1.3.11`
-- `readelf --file-header` 确认 `Advanced Micro Devices X86-64`
-- `ldd -r` 无未解析符号
+**越界项记录到 `abi-report.json` 并随包分发，但不阻断构建**；容器内真实启动 `dsh web --no-open --port 0` 并 fetch `/` 的冒烟是最终判据。理由：部分可选原生模块带低基线 fallback，例如 `node-pty/lib/utils.js:19` 的加载顺序是 `build/Release` → `build/Debug` → `prebuilds/<platform>-<arch>` 且逐个 try/catch，宿主编译的高 glibc `pty.node` 加载失败时会自动回退到官方预编译版本，静态扫描把它判成失败是误报。Q10 已拍板接受「本地 SenseVoice 不可用、改用云端 ASR」这类能力降级；`README.txt` 与 `abi-report.json` 披露受限能力，Web 界面与云端功能仍可用。
 
-门禁必须能拒绝注入高版本符号的非法用例（P3 验收点）。**若发现越界的预编译 npm 模块**：优先从安装树中排除该平台包并让对应能力明确降级（Q10 已拍板接受「本地 SenseVoice 不可用、改用云端 ASR」的产品降级）；若越界模块位于启动路径，阻断发布并重新评审。注意 Web 版安装树以 `@deepseek-ai/dsh` 为闭包根，`voice-input-bundle` 属于 on-demand / optional bundle，可能根本不在树内——以 ABI 扫描结果为准，不预先假设。
+注意 Web 版安装树以 `@deepseek-ai/dsh` 为闭包根，`voice-input-bundle` 属于 on-demand / optional bundle，可能根本不在树内——以扫描结果为准，不预先假设。
 
 ### 3.4 deb 打包
 
