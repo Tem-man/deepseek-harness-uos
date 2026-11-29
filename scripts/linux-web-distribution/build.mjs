@@ -74,8 +74,10 @@ async function execute(command, args, options = {}) {
     })
   }
   catch (error) {
-    const detail = error && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : ''
-    throw new Error(`linux-web: ${command} ${args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}${detail ? `\n${detail.slice(-4000)}` : ''}`)
+    const stdout = error && typeof error === 'object' && 'stdout' in error ? String(error.stdout) : ''
+    const stderr = error && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : ''
+    const detail = [stdout, stderr].filter(Boolean).join('\n')
+    throw new Error(`linux-web: ${command} ${args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}${detail ? `\n${detail.slice(-8000)}` : ''}`)
   }
 }
 
@@ -166,17 +168,19 @@ function elfFiles(root) {
 async function abiGate(payload) {
   const files = elfFiles(payload)
   if (files.length === 0) throw new Error('linux-web: no ELF files found; the installation tree is incomplete')
+  /** @type {string[]} */
+  const violations = []
   for (const path of files) {
+    const name = relative(payload, path)
     const header = await execute('readelf', ['--file-header', path], { timeout: 60_000 })
     if (!/Machine:\s+Advanced Micro Devices X86-64/u.test(header.stdout)) {
-      throw new Error(`linux-web: ELF architecture differs from linux-x64: ${relative(payload, path)}`)
+      violations.push(`${name}: ELF architecture differs from linux-x64`)
+      continue
     }
     const versions = await execute('readelf', ['--version-info', path], { timeout: 60_000 })
-    for (const [, name, value] of versions.stdout.matchAll(/\b(GLIBC_|GLIBCXX_|CXXABI_)([\d.]+)/gu)) {
-      const floor = name === 'GLIBC_' ? GLIBC_FLOOR : name === 'GLIBCXX_' ? GLIBCXX_FLOOR : CXXABI_FLOOR
-      if (newer(value, floor)) {
-        throw new Error(`linux-web: ${relative(payload, path)} requires ${name}${value}, exceeding ${floor.join('.')}`)
-      }
+    for (const [, prefix, value] of versions.stdout.matchAll(/\b(GLIBC_|GLIBCXX_|CXXABI_)([\d.]+)/gu)) {
+      const floor = prefix === 'GLIBC_' ? GLIBC_FLOOR : prefix === 'GLIBCXX_' ? GLIBCXX_FLOOR : CXXABI_FLOOR
+      if (newer(value, floor)) violations.push(`${name}: ${prefix}${value} exceeds ${floor.join('.')}`)
     }
     try {
       await execute('ldd', ['-r', path], { timeout: 60_000 })
@@ -184,11 +188,12 @@ async function abiGate(payload) {
     catch (error) {
       const text = error instanceof Error ? error.message : String(error)
       if (/not a dynamic executable|statically linked/u.test(text)) continue
-      if (/undefined symbol|not found/u.test(text)) {
-        throw new Error(`linux-web: unresolved symbols in ${relative(payload, path)}: ${text.slice(-1000)}`)
-      }
-      throw error
+      if (/undefined symbol|not found/u.test(text)) violations.push(`${name}: unresolved symbols: ${text.slice(-400)}`)
+      else violations.push(`${name}: ldd failed: ${text.slice(-400)}`)
     }
+  }
+  if (violations.length > 0) {
+    throw new Error(`linux-web: ${violations.length} ELF file(s) exceed the ABI floor:\n${violations.join('\n')}`)
   }
   return files.map(path => relative(payload, path))
 }
@@ -253,9 +258,10 @@ async function containerStage(work, version) {
   const pnpmEntry = join(runtime, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
   if (!existsSync(node) || !existsSync(pnpmEntry)) throw new Error('linux-web: preparePrimaryRuntime output is missing Node or pnpm')
 
-  // Force a reinstall inside glibc 2.28 so lifecycle-built native modules match the target ABI.
-  await pnpm(pnpmEntry, node, ['install', '--frozen-lockfile', '--force'],
-    { cwd: ROOT, timeout: 60 * 60 * 1000 })
+  // The host already installed the workspace. Re-running install inside the container
+  // rewrites the mounted node_modules against host-owned pnpm store paths, so the
+  // container only deploys and verifies the offline tree.
+  process.stdout.write('linux-web: deploying offline runtime tree\n')
   rmSync(deploy, { recursive: true, force: true })
   await pnpm(pnpmEntry, node, [
     '--filter', DEPLOY_ROOT, 'deploy', '--prod',
@@ -275,6 +281,7 @@ async function containerStage(work, version) {
   }
   symlinkSync(join('..', 'primary-runtime', 'dependencies', 'node', 'bin', 'node'), join(bin, 'node'))
   assertNoEscapingLinks(payload)
+  process.stdout.write('linux-web: running ABI gate and Web smoke\n')
 
   const inspected = await abiGate(payload)
   await smoke(payload, work)
