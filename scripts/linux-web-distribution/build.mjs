@@ -12,8 +12,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync,
-  rmSync, statSync, symlinkSync, writeFileSync,
+  closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync,
+  readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
@@ -178,9 +178,9 @@ function elfFiles(root) {
       const fd = openSync(path, 'r')
       try {
         const header = Buffer.alloc(4)
-        if (fd.readSync(header, 0, 4, 0) === 4 && header.readUInt32BE() === 0x7f454c46) found.push(path)
+        if (readSync(fd, header, 0, 4, 0) === 4 && header.readUInt32BE() === 0x7f454c46) found.push(path)
       }
-      finally { fd.closeSync() }
+      finally { closeSync(fd) }
     }
   }
   visit(root)
