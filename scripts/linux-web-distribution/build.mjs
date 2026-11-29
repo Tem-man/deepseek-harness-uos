@@ -202,12 +202,20 @@ async function abiGate(payload) {
   const violations = []
   for (const path of files) {
     const name = relative(payload, path)
-    const header = await execute('readelf', ['--file-header', path], { timeout: 60_000 })
+    let header
+    let versions
+    try {
+      header = await execute('readelf', ['--file-header', path], { timeout: 60_000 })
+      versions = await execute('readelf', ['--version-info', path], { timeout: 60_000 })
+    }
+    catch (error) {
+      violations.push(`${name}: readelf failed: ${(error instanceof Error ? error.message : String(error)).slice(-300)}`)
+      continue
+    }
     if (!/Machine:\s+Advanced Micro Devices X86-64/u.test(header.stdout)) {
       violations.push(`${name}: ELF architecture differs from linux-x64`)
       continue
     }
-    const versions = await execute('readelf', ['--version-info', path], { timeout: 60_000 })
     for (const [, prefix, value] of versions.stdout.matchAll(/\b(GLIBC_|GLIBCXX_|CXXABI_)([\d.]+)/gu)) {
       const floor = prefix === 'GLIBC_' ? GLIBC_FLOOR : prefix === 'GLIBCXX_' ? GLIBCXX_FLOOR : CXXABI_FLOOR
       if (newer(value, floor)) violations.push(`${name}: ${prefix}${value} exceeds ${floor.join('.')}`)
