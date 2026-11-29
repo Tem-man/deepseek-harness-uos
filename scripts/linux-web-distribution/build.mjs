@@ -413,7 +413,8 @@ async function verifyArtifacts(artifacts, version, out) {
     if (!statSync(path).isFile()) throw new Error(`linux-web: artifact is not a file: ${path}`)
   }
   const info = await execute('dpkg-deb', ['--field', artifacts[0], 'Package', 'Version', 'Architecture', 'Depends'])
-  if (!/^amd64$/mu.test(info.stdout) || !info.stdout.includes(version)) {
+  // dpkg-deb --field prints "Field: value" lines, so match the value rather than a whole line.
+  if (!/\bamd64\b/u.test(info.stdout) || !info.stdout.includes(version)) {
     throw new Error(`linux-web: deb metadata is wrong:\n${info.stdout}`)
   }
   const listing = await execute('tar', ['-tzvf', artifacts[1]])
