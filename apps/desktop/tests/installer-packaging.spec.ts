@@ -135,6 +135,8 @@ describe('installer preparation preserves application dependencies', () => {
     expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon.png', import.meta.url)))
     // The plain Node 24 Host cannot read ASAR, so the complete dsh tree is an external resource.
     expect(config.extraResources.map(resource => resource.to)).toContain('dsh')
+    // electron-builder omits a source directory's root node_modules, so it needs its own mapping.
+    expect(config.extraResources.map(resource => resource.to)).toContain('dsh/node_modules')
     expect(config.files.map(entry => typeof entry === 'string' ? entry : entry.to)).not.toContain('dsh')
   })
 })

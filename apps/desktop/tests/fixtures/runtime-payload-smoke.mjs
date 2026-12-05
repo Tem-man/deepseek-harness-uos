@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkPnpm } from './pnpm-smoke.mjs'
 
@@ -19,11 +19,31 @@ assert.equal(process.platform, descriptor.platform)
 assert.equal(process.arch, descriptor.arch)
 const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
 const requireRuntime = createRequire(join(root, 'package.json'))
+const runtimePrefix = `${root}${sep}`
 const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
+
+/**
+ * Resolve a packaged dependency, rejecting a node_modules directory above the runtime.
+ * @param {string} specifier - Package name to resolve.
+ * @returns {string} Absolute entry path inside the packaged runtime.
+ */
+function resolvePackaged(specifier) {
+  const resolved = requireRuntime.resolve(specifier)
+  assert.ok(resolved.startsWith(runtimePrefix), `${specifier} resolved outside the packaged runtime: ${resolved}`)
+  return resolved
+}
+
+/**
+ * Load a packaged dependency after proving it resolves inside the runtime.
+ * @param {string} specifier - Package name to load.
+ */
+function requirePackaged(specifier) {
+  return requireRuntime(resolvePackaged(specifier))
+}
 
 /** Spawn only a fixed Node program and await the terminal's drained exit event. */
 async function checkPty() {
-  const pty = requireRuntime('node-pty')
+  const pty = requirePackaged('node-pty')
   const script = join(scratch, 'pty.cjs')
   writeFileSync(script, "process.stdout.write('runtime-payload-pty-ok\\n')\n", { flag: 'wx', mode: 0o600 })
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => (
@@ -79,7 +99,7 @@ async function checkPty() {
 
 /** Exercise grep and glob operations with the search tool's resolved native executable. */
 async function checkSearch() {
-  const { resolveRgPath } = await import(pathToFileURL(requireRuntime.resolve('@deepseek-ai/dsh-tool-fs-search')).href)
+  const { resolveRgPath } = await import(pathToFileURL(resolvePackaged('@deepseek-ai/dsh-tool-fs-search')).href)
   const executable = await resolveRgPath()
   const name = 'ripgrep-smoke.txt'
   const marker = 'desktop-ripgrep-smoke'
@@ -94,7 +114,7 @@ async function checkSearch() {
 
 /** Resolve one system function through Koffi's packaged native module. */
 function checkKoffi() {
-  const koffi = requireRuntime('koffi')
+  const koffi = requirePackaged('koffi')
   const library = koffi.load(process.platform === 'win32' ? 'kernel32.dll' : null)
   try {
     const getPid = process.platform === 'win32'
@@ -108,7 +128,7 @@ function checkKoffi() {
 
 /** Encode and decode a pixel through the packaged libvips binary. */
 async function checkSharp() {
-  const sharp = requireRuntime('sharp')
+  const sharp = requirePackaged('sharp')
   const pixel = Buffer.from([17, 103, 231])
   const png = await sharp(pixel, { raw: { width: 1, height: 1, channels: 3 } }).png().toBuffer()
   const decoded = await sharp(png).raw().toBuffer({ resolveWithObject: true })
@@ -120,8 +140,8 @@ async function checkSharp() {
 
 /** Exercise Domino parsing through the HTML converter and GFM plugin used by web_fetch. */
 function checkHtml() {
-  const Turndown = requireRuntime('turndown')
-  const { gfm } = requireRuntime('@joplin/turndown-plugin-gfm')
+  const Turndown = requirePackaged('turndown')
+  const { gfm } = requirePackaged('@joplin/turndown-plugin-gfm')
   const converter = new Turndown({ bulletListMarker: '-' })
   converter.use(gfm)
   const markdown = converter.turndown('<p>A &amp; B &copy;</p><ul><li>first</li><li>second</li></ul>'
@@ -133,7 +153,7 @@ function checkHtml() {
 }
 
 try {
-  const builtin = requireRuntime('node-addon-require-builtin')
+  const builtin = requirePackaged('node-addon-require-builtin')
   assert.equal(typeof builtin.requireBuiltin('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
   console.error('runtime payload: pnpm')
   await checkPnpm(resourcesRuntime)

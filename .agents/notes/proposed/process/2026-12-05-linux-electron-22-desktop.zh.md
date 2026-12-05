@@ -16,7 +16,7 @@ macOS 与 Windows 保持 Electron 44。新增 `linux-x64` target，用单独下�
 
 兼容层覆盖 `WebContentsView` 与 `BrowserView`、`webUtils.getPathForFile` 与 `File.path`、`protocol.handle` 与 Fetch API 对 `registerStreamProtocol` 与 `net.request`、`Promise.withResolvers` 及 Chromium 108 / Node 16 缺失的其他运行时 API，以及 Linux 专有路径约定（`linux-unpacked`、小写 `resources`、`deepseek-harness` 可执行文件）。Linux 产物不携带强制更新策略、更新 feed、release record、代码签名，也不经过 publisher 目标枚举。deb 把 `chrome-sandbox` 设为 4755 并链接 `/usr/bin/dsh`；免安装包不会静默关闭沙箱，必须显式设置 `DSH_DISABLE_SANDBOX=1`。`abi-gate.mjs` 按 glibc 2.28 下限检查每个 ELF，单测验证注入的高版本符号会被拒绝。本地 SenseVoice 语音识别因其原生库要求 glibc 2.32 而被剔除，云端服务仍然可用。
 
-Linux 上完整的 dsh 运行时树以 `resources/dsh` 形式位于 ASAR 之外，因为普通 Node 24 进程无法读取归档条目；macOS 与 Windows 仍将其放在 `app.asar/dsh`。因此 Linux 不从该树归档任何内容，也跳过 Office 的 ASAR 解包规则。
+Linux 上完整的 dsh 运行时树以 `resources/dsh` 形式位于 ASAR 之外，因为普通 Node 24 进程无法读取归档条目；macOS 与 Windows 仍将其放在 `app.asar/dsh`。因此 Linux 不从该树归档任何内容，也跳过 Office 的 ASAR 解包规则。需要两条额外资源映射，因为 electron-builder 会省略源目录根部的 `node_modules`。
 
 `Package Desktop · Linux · x64 (Electron 22)` workflow 在 `ubuntu-24.04` 上运行，在 `manylinux_2_28_x86_64` 容器内重编原生模块，并把两个产物、`SHA256SUMS`、`abi-report.json` 与诊断日志作为 Actions Artifacts 保留 14 天。它不发布 release tag、COS 对象或更新 feed。版本解析复用 `desktop-ci-version.mjs`，不引入新版本体系或上传命令。
 

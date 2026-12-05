@@ -172,7 +172,11 @@ export function createElectronBuilderConfig(
     ],
     asarUnpack: unpack,
     extraResources: [
-      ...(packagesLinux ? [{ from: buildPaths.dsh, to: 'dsh' }] : []),
+      // electron-builder excludes a source directory's root node_modules, so the Linux tree is mapped twice.
+      ...(packagesLinux ? [
+        { from: buildPaths.dsh, to: 'dsh' },
+        { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules' },
+      ] : []),
       { from: buildPaths.runtime, to: 'runtime' },
       { from: fileURLToPath(new URL(packagesLinux ? '../resources/icon.png' : '../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
