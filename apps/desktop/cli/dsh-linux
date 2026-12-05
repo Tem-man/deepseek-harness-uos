@@ -16,4 +16,4 @@ if [ ! -x "$node" ]; then
   echo "dsh: bundled Node runtime is missing at $node" >&2
   exit 1
 fi
-exec "$node" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+exec "$node" --expose-internals "$resources/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"

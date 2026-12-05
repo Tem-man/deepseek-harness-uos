@@ -24,4 +24,6 @@ const executable = windows ? join(application, 'DeepSeek Harness.exe')
 const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
   resolveDesktopPackageTarget(target))
 if (windows && !values.unsigned) await verifyWindowsCode(application)
-await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
+// The Linux Host runs on the bundled Node 24, so its runtime tree stays outside ASAR.
+await smokePreparedRuntime(linux ? join(resources, 'dsh') : join(resources, 'app.asar', 'dsh'),
+  executable, join(resources, 'runtime'), descriptor)

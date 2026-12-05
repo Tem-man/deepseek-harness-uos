@@ -133,5 +133,8 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
     const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
     expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon.png', import.meta.url)))
+    // The plain Node 24 Host cannot read ASAR, so the complete dsh tree is an external resource.
+    expect(config.extraResources.map(resource => resource.to)).toContain('dsh')
+    expect(config.files.map(entry => typeof entry === 'string' ? entry : entry.to)).not.toContain('dsh')
   })
 })
