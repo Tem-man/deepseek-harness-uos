@@ -68,7 +68,9 @@ export function createElectronBuilderConfig(
   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
   const packagesWindows = resolvedPlatform === 'win32'
-  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+  const packagesLinux = resolvedPlatform === 'linux'
+  // Linux packages carry no mandatory-update policy, update feed or publication credentials.
+  const policy = packagesLinux || (packagesMacOS && unsigned) ? undefined : resolveDesktopPolicyEnvironment(env)
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
@@ -78,8 +80,10 @@ export function createElectronBuilderConfig(
   let dshDestination
   let windowsCode = []
   const receiverBase = `lib/native/${resolvedPlatform}-${resolvedArch}/frame-forwarding`
+  // LibreOffice's Linux engine is a glibc build; selectOfficeEngine() uses this same suffix at pack time.
+  const officeEngine = resolvedPlatform === 'linux' ? `linux-${resolvedArch}-glibc` : `${resolvedPlatform}-${resolvedArch}`
   const unpack = [`${receiverBase}.json`, '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@vscode/ripgrep-*/bin/rg',
-    `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
+    `**/node_modules/@deepseek-ai/libreoffice-kit-${officeEngine}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*']
@@ -102,7 +106,7 @@ export function createElectronBuilderConfig(
   if (windowsSigner !== undefined) {
     installWindowsNsisBootstrapSigner({ sign: windowsSigner })
   }
-  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  const update = packagesLinux || unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
   if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
@@ -127,7 +131,8 @@ export function createElectronBuilderConfig(
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,
-    electronFuses: { runAsNode: true },
+    // Electron 22 keeps runAsNode enabled by default; do not patch its fuses with a newer builder.
+    electronFuses: packagesLinux ? undefined : { runAsNode: true },
     beforeBuild: async () => {
       if (resolvedPlatform !== 'win32') return true
       await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
@@ -165,7 +170,7 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
-      { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
+      { from: fileURLToPath(new URL(packagesLinux ? '../resources/icon.png' : '../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
     ],
@@ -260,7 +265,21 @@ export function createElectronBuilderConfig(
     },
     linux: {
       category: 'Development',
-      target: ['AppImage'],
+      // Q15 path B: electron-builder only produces linux-unpacked/; the independent
+      // distribution script builds the deb and the portable archive from that one tree.
+      target: ['dir'],
+      icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
+      desktop: {
+        entry: {
+          Terminal: 'false',
+          Categories: 'Development;Utility;',
+          StartupWMClass: 'deepseek-harness',
+          Keywords: 'deepseek;harness;ai;',
+        },
+      },
+      maintainer: 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.',
+      vendor: 'DeepSeek',
+      synopsis: 'DeepSeek Harness Desktop',
     },
     nsis: {
       uninstallDisplayName: '${productName}',

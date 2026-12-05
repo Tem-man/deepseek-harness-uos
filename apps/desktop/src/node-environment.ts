@@ -7,12 +7,16 @@ import { delimiter } from 'node:path'
  * @param executable - Electron executable running the application.
  * @param bin - Directory containing the node shell launcher.
  * @param environment - Caller environment preserved for plugin execution.
+ * @param electronNode - Whether the executable needs Electron's Node mode; false for the standalone Node 24 runtime.
  * @returns Environment for a Node-mode child process.
  */
-export function desktopNodeEnvironment(executable: string, bin: string | undefined, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function desktopNodeEnvironment(
+  executable: string, bin: string | undefined, environment: NodeJS.ProcessEnv, electronNode = true,
+): NodeJS.ProcessEnv {
   return {
     ...environment,
-    ELECTRON_RUN_AS_NODE: '1',
+    // The Linux line runs the Host on the standalone Node 24 runtime, which ignores this flag.
+    ...(electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
     ...(bin === undefined ? {} : { DSH_DESKTOP_NODE_EXECUTABLE: executable, PATH: `${bin}${delimiter}${environment.PATH ?? ''}` }),
   }
 }

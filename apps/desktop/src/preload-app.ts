@@ -14,6 +14,29 @@ import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
+/**
+ * Read a host path through `webUtils` when the release provides it.
+ * @param utils - The `webUtils` binding, absent on Electron 22.
+ * @param file - File supplied by a directory picker or a drop.
+ * @returns The host path, or undefined when the API is unavailable.
+ */
+function webUtilsPath(utils: typeof webUtils | undefined, file: File): string | undefined {
+  if (typeof utils?.getPathForFile === 'function') return utils.getPathForFile(file)
+  return undefined
+}
+
+/**
+ * Resolve the real host path of a picked file on Electron 32+ and on Electron 22.
+ * @param file - File supplied by a directory picker or a drop.
+ * @returns The host path, or an empty string when the file has no path.
+ */
+function hostPathForFile(file: File): string {
+  const path = webUtilsPath(webUtils, file)
+  if (path !== undefined) return path
+  const legacy = (file as File & { readonly path?: string }).path
+  return typeof legacy === 'string' ? legacy : ''
+}
+
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
@@ -114,7 +137,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   // have a real path as `@path` references instead of uploading them; a
   // File without one (pasted bytes) answers '' and uploads as before.
   contextBridge.exposeInMainWorld('__DSH_HOST_PATHS__', {
-    pathFor: (file: File) => webUtils.getPathForFile(file),
+    pathFor: hostPathForFile,
   })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,

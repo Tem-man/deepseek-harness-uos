@@ -124,4 +124,14 @@ describe('installer preparation preserves application dependencies', () => {
     const packaged = new Set(config.files.filter((entry): entry is string => typeof entry === 'string'))
     for (const name of referenced) expect(packaged.has(`lib/${name}`)).toBe(true)
   })
+
+  it('configures the Linux line without policy, update feed, signing or a deb target', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer' }, 'linux', 'x64')
+    expect(config.linux?.target).toEqual(['dir'])
+    expect(config.publish).toBeNull()
+    expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+    const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
+    expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon.png', import.meta.url)))
+  })
 })

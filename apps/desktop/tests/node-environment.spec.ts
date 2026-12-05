@@ -17,3 +17,7 @@ it('provides private launchers only to package installation processes', () => {
     PATH: `/desktop/bin${delimiter}/user/bin`,
   })
 })
+
+it('omits Electron Node mode for the Linux standalone Node 24 runtime', () => {
+  expect(desktopNodeEnvironment('/desktop/node', undefined, { HOME: '/user' }, false)).toEqual({ HOME: '/user' })
+})

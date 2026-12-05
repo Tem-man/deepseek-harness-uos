@@ -44,7 +44,9 @@ import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
 import { DesktopCommandManager } from './command-management.ts'
-import { serveWebDocument, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
+import { serveWebDocument, forwardWebRequest, resolveWebDocument, removeLegacyHostCookies } from './web-document.ts'
+import { installDesktopNodeCompat } from './node-compat.ts'
+import { installDesktopProtocol, forwardLegacyWebRequest } from './web-protocol.ts'
 import { DesktopFatalRecovery } from './fatal-recovery.ts'
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
 import { OperationJournal } from './operation-journal.ts'
@@ -187,6 +189,9 @@ function reportFatal(error: unknown, source: CrashReportSource): void {
   })
 }
 
+// Electron 22 (Node 16 / Chromium 108) lacks runtime APIs the shared shell uses.
+installDesktopNodeCompat()
+
 protocol.registerSchemesAsPrivileged([{
   scheme: SCHEME,
   privileges: {
@@ -209,7 +214,9 @@ interface RuntimeResources {
 
 function runtimeResources(): RuntimeResources {
   const development = !app.isPackaged
-  const node = process.execPath
+  // Electron 22 embeds Node 16, so the Linux shell starts the Host with the bundled Node 24 instead.
+  const node = development || process.platform !== 'linux' ? process.execPath
+    : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
   const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
   const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
     ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
@@ -540,12 +547,14 @@ async function main(): Promise<void> {
     return next.promise
   }
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
-    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
+    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US',
+    process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
+      electronNode: process.platform !== 'linux',
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
@@ -831,23 +840,37 @@ async function main(): Promise<void> {
     window.once('closed', () => { resolve() })
   })
 
-  protocol.handle(SCHEME, (request) => {
-    const url = new URL(request.url)
+  // Electron 25+ serves the custom protocol through protocol.handle and the Fetch API;
+  // Electron 22 uses registerStreamProtocol with Node streams (web-protocol.ts).
+  const protocolRoute = (url: URL): { readonly kind: 'document'; readonly root: string }
+    | { readonly kind: 'forward'; readonly host: string; readonly cookie: string }
+    | { readonly kind: 'status'; readonly status: number } => {
     // Shell-owned documents live in the application bundle and never pass through the Host.
-    if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
-      url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
+    if (url.hostname === 'shell') return { kind: 'document', root: join(app.getAppPath(),
+      url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer') }
     if (url.hostname === 'app') {
-      if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
-        || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
-      }
-      if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
-        return Promise.resolve(new Response(null, { status: 503 }))
-      }
-      return forwardWebRequest(request, hostUrl, hostCookie)
+      const staticDocument = url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
+        || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)
+      if (staticDocument) return { kind: 'document', root: join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist') }
+      if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) return { kind: 'status', status: 503 }
+      return { kind: 'forward', host: hostUrl, cookie: hostCookie }
     }
-    return Promise.resolve(new Response(null, { status: 404 }))
-  })
+    return { kind: 'status', status: 404 }
+  }
+  installDesktopProtocol(SCHEME,
+    (request) => {
+      const selected = protocolRoute(new URL(request.url))
+      if (selected.kind === 'document') return serveWebDocument(request, selected.root)
+      if (selected.kind === 'forward') return forwardWebRequest(request, selected.host, selected.cookie)
+      return Promise.resolve(new Response(null, { status: selected.status }))
+    },
+    async (request) => {
+      const url = new URL(request.url)
+      const selected = protocolRoute(url)
+      if (selected.kind === 'document') return resolveWebDocument(url, request.method, selected.root)
+      if (selected.kind === 'forward') return forwardLegacyWebRequest(request, selected.host, selected.cookie)
+      return { status: selected.status, headers: {}, body: null }
+    })
 
   installDesktopDirectoryPicker(() => mainWindow)
   installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
@@ -1643,10 +1666,10 @@ async function main(): Promise<void> {
         () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
         (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
     }
-    if (!['win32', 'darwin'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
+    if (!['win32', 'darwin', 'linux'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
     let wasBlocking = false
     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
-      platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
+      platform: process.platform as 'win32' | 'darwin' | 'linux', arch: process.arch as 'x64' | 'arm64',
       get channel() { return updates.selectedChannel },
       bundledDshVersion: readBundledDshVersion(),
     }, (state) => {

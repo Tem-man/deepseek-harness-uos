@@ -1,0 +1,16 @@
+#!/bin/sh
+# Expose the bundled CLI and enable Chromium's setuid sandbox after installation.
+set -e
+app="/opt/DeepSeek Harness"
+cli="$app/resources/runtime/cli/bin/dsh"
+if [ -x "$cli" ]; then
+  ln -sf "$cli" /usr/bin/dsh
+fi
+sandbox="$app/chrome-sandbox"
+if [ -f "$sandbox" ]; then
+  chown root:root "$sandbox" || true
+  chmod 4755 "$sandbox" || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications 2>/dev/null || true
+fi

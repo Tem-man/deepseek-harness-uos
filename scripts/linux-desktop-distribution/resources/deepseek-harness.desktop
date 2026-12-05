@@ -2,9 +2,9 @@
 Type=Application
 Version=1.0
 Name=DeepSeek Harness
-Comment=Local DeepSeek Harness agent (Web edition)
-Exec=/opt/deepseek-harness/bin/dsh-web
+Comment=DeepSeek Harness desktop
+Exec="/opt/DeepSeek Harness/deepseek-harness"
 Icon=deepseek-harness
 Terminal=false
 Categories=Development;Utility;
-StartupWMClass=DeepSeek Harness
+StartupWMClass=deepseek-harness

@@ -7,32 +7,70 @@ const MIME: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json',
   '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
 }
-const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</script>'
+/** Boot-readiness deferred, written with syntax supported by Chromium 108 (Electron 22). */
+const BOOT_DEFERRED = '(() => { let resolve, reject; '
+  + 'const promise = new Promise((res, rej) => { resolve = res; reject = rej }); '
+  + 'return { promise, resolve, reject } })()'
+/** Runtime API polyfills for Chromium 108; each is a no-op on newer Chromium. */
+const RENDERER_POLYFILL = '<script>(()=>{'
+  + 'if(!Promise.withResolvers)Promise.withResolvers=function(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return{promise,resolve,reject}};'
+  + 'if(!URL.canParse)URL.canParse=function(v,b){try{new URL(v,b);return true}catch{return false}};'
+  + 'if(!AbortSignal.any)AbortSignal.any=function(s){const c=new AbortController();for(const x of s){if(x.aborted){c.abort(x.reason);break}x.addEventListener("abort",()=>c.abort(x.reason),{once:true})}return c.signal};'
+  + 'if(!AbortSignal.timeout)AbortSignal.timeout=function(ms){const c=new AbortController();setTimeout(()=>c.abort(new Error("TimeoutError")),ms);return c.signal};'
+  + 'if(!Array.prototype.toSorted)Object.defineProperty(Array.prototype,"toSorted",{value:function(f){return[...this].sort(f)},configurable:true,writable:true});'
+  + 'if(!Array.prototype.with)Object.defineProperty(Array.prototype,"with",{value:function(i,v){const a=[...this];a[i<0?a.length+i:i]=v;return a},configurable:true,writable:true});'
+  + 'if(!Object.groupBy)Object.defineProperty(Object,"groupBy",{value:function(items,fn){const r={};for(const x of items){const k=String(fn(x));(r[k]??=[]).push(x)}return r},configurable:true,writable:true});'
+  + '})()</script>'
+const BOOT = `${RENDERER_POLYFILL}<script>globalThis.__DSH_BOOT_READY__ = ${BOOT_DEFERRED}</script>`
+
+/** A protocol response independent of the Electron release's Fetch API. */
+export interface WebDocumentResult {
+  readonly status: number
+  readonly headers: Record<string, string>
+  readonly body: Buffer | null
+}
 
 /**
- * Read an application-owned static asset; the index waits for asynchronous Host injections.
+ * Resolve one application-owned static asset; the index waits for asynchronous Host injections.
+ * Electron 22 has no `protocol.handle` or Fetch API globals, so both protocol implementations
+ * share this filesystem-only resolver.
+ * @param url - Local application request URL.
+ * @param method - HTTP method; HEAD responses omit the body.
+ * @param root - Packaged Web dist directory.
+ * @returns Status, headers and body for either protocol implementation.
+ */
+export async function resolveWebDocument(url: URL, method: string, root: string): Promise<WebDocumentResult> {
+  if (!['GET', 'HEAD'].includes(method)) return { status: 405, headers: {}, body: null }
+  let pathname: string
+  try { pathname = decodeURIComponent(url.pathname) } catch { return { status: 400, headers: {}, body: null } }
+  const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
+  const directory = resolve(root)
+  if (!target.startsWith(directory + sep)) return { status: 403, headers: {}, body: null }
+  let body: Buffer
+  try { body = await readFile(target) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 404, headers: {}, body: null }
+    throw error
+  }
+  const content = pathname === '/' || pathname === '/index.html'
+    ? Buffer.from(body.toString().replace('<head>', '<head>' + BOOT)) : body
+  return {
+    status: 200,
+    headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
+    body: method === 'HEAD' ? null : content,
+  }
+}
+
+/**
+ * Read an application-owned static asset using the Fetch API available on Electron 25+.
  * @param request - Local application request.
  * @param root - Packaged Web dist directory.
  * @returns Static response, or a missing/invalid path response.
  */
 export async function serveWebDocument(request: Request, root: string): Promise<Response> {
-  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
-  const url = new URL(request.url)
-  let pathname: string
-  try { pathname = decodeURIComponent(url.pathname) } catch { return new Response(null, { status: 400 }) }
-  const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
-  const directory = resolve(root)
-  if (!target.startsWith(directory + sep)) return new Response(null, { status: 403 })
-  let body: Buffer
-  try { body = await readFile(target) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Response(null, { status: 404 })
-    throw error
-  }
-  const content = pathname === '/' || pathname === '/index.html'
-    ? body.toString().replace('<head>', '<head>' + BOOT) : new Uint8Array(body)
-  return new Response(request.method === 'HEAD' ? null : content, {
-    headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
-  })
+  const result = await resolveWebDocument(new URL(request.url), request.method, root)
+  return new Response(result.body === null ? null : new Uint8Array(result.body),
+    { status: result.status, headers: result.headers })
 }
 
 /** Cookie store operations used to remove legacy Host authentication cookies. */
@@ -61,14 +99,14 @@ export async function removeLegacyHostCookies(cookies: HostCookieStore, url: str
  * instead; the rest describe the Node `fetch` connection (its encoding, length,
  * and hop-by-hop transport), which Chromium never sees.
  */
-const WITHHELD_RESPONSE_HEADERS = [
+export const WITHHELD_RESPONSE_HEADERS = [
   'set-cookie',
   'content-encoding', 'content-length',
   'transfer-encoding', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade', 'proxy-authenticate', 'proxy-authorization',
 ]
 
 /** Host routes whose responses carry immutable cache headers keyed by a per-process revision. */
-const PLUGIN_BUNDLE_PATH = /^\/plugins\//u
+export const PLUGIN_BUNDLE_PATH = /^\/plugins\//u
 
 /**
  * Forward local application requests to its authenticated Host, preserving streaming and cancellation.

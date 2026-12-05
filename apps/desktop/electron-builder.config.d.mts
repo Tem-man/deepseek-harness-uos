@@ -46,6 +46,16 @@ export interface DesktopElectronBuilderConfig {
       readonly signingHashAlgorithms: readonly string[]
     }
   }
+  /** Linux targets are configured for the Electron 22 line; the deb comes from the independent distribution script. */
+  readonly linux?: {
+    readonly category: string
+    readonly target: readonly string[]
+    readonly icon: string
+    readonly desktop: { readonly entry: Record<string, string> }
+    readonly maintainer: string
+    readonly vendor: string
+    readonly synopsis: string
+  }
   readonly nsis: {
     readonly uninstallDisplayName: '${productName}'
     readonly include: string

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-05-linux-electron-22-desktop.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/process/2026-12-05-linux-electron-22-desktop.md
+/agent-note-linux-electron-22-desktop-packages:
+  en: a469efdec8fdb687
+  zh: c28f5a8de4a4b89c
+/agent-note-linux-electron-22-desktop-packages/problem:
+  en: 58202f5ba8e6f21d
+  zh: 382b3af3f59fb5e3
+/agent-note-linux-electron-22-desktop-packages/proposal:
+  en: 77b8a596f50e9e9c
+  zh: 9aa0799703b031cc
+/agent-note-linux-electron-22-desktop-packages/distribution-details:
+  en: 29645ea0694dbbce
+  zh: f647d6bd413c7a37
+/agent-note-linux-electron-22-desktop-packages/alternatives-considered:
+  en: 995c0d89e369d9a5
+  zh: 34db0d8ca5db5389
+/agent-note-linux-electron-22-desktop-packages/acceptance-criteria:
+  en: 890d52c98ed269a6
+  zh: 0438bf6ab92f7265
+/agent-note-linux-electron-22-desktop-packages/risks:
+  en: d9f8c3192cdfca77
+  zh: 407ff5b9e3ef7e07

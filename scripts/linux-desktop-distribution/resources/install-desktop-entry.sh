@@ -4,7 +4,8 @@ set -e
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 mkdir -p "$data/applications" "$data/icons/hicolor/512x512/apps"
-sed "s|@ROOT@|$root|g" "$root/dsh-web.desktop.in" > "$data/applications/deepseek-harness-web.desktop"
+escaped=$(printf '%s' "$root" | sed 's/[&|\\]/\\&/g')
+sed "s|@ROOT@|$escaped|g" "$root/deepseek-harness.desktop.in" > "$data/applications/deepseek-harness.desktop"
 cp "$root/share/icons/hicolor/512x512/apps/deepseek-harness.png" \
   "$data/icons/hicolor/512x512/apps/deepseek-harness.png"
 if command -v update-desktop-database >/dev/null 2>&1; then

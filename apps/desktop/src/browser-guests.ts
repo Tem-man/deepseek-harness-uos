@@ -117,9 +117,14 @@ export class DesktopBrowserGuests {
         }
         return { action: 'deny' }
       })
+      const blockMainFrame = (event: Electron.Event, url: string): void => {
+        if (!this.allowedNavigation(url)) event.preventDefault()
+      }
       guest.on('will-frame-navigate', (event) => {
-        if (event.isMainFrame && !this.allowedNavigation(event.url)) event.preventDefault()
+        if (event.isMainFrame) blockMainFrame(event, event.url)
       })
+      // Electron 22 has no will-frame-navigate; will-navigate covers the main frame there.
+      guest.on('will-navigate', (event, url) => { blockMainFrame(event, url) })
       guest.on('will-redirect', (event, url, _inPlace, mainFrame) => {
         if (mainFrame && !this.allowedNavigation(url)) event.preventDefault()
       })
@@ -154,8 +159,9 @@ export class DesktopBrowserGuests {
   }
 
   private allowedNavigation(value: string): boolean {
-    if (!URL.canParse(value)) return false
-    const url = new URL(value)
+    // Chromium 108 and Node 16 have no URL.canParse.
+    let url: URL
+    try { url = new URL(value) } catch { return false }
     return ['http:', 'https:'].includes(url.protocol) && url.username === '' && url.password === ''
       && !this.isApplicationHost(url)
   }

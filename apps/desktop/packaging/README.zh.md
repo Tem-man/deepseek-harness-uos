@@ -15,6 +15,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [选择打包方式](#choose-a-build)
 - [发布版本](#release-versions)
 - [配置与本地构建](#configuration-and-local-builds)
+- [Linux x64 打包（Electron 22）](#linux-actions)
 - [Windows Actions 打包](#windows-actions)
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
@@ -95,13 +96,24 @@ pnpm run package:desktop
 pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
+pnpm run package:desktop:linux:x64:check
+pnpm run package:desktop:linux:x64:dir
+pnpm run package:desktop:linux:x64:portable
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux 不是受支持的 Desktop 发布目标。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux x64 命令要求 Linux x64 构建宿主机，并为 UOS 20 1070 产出独立的 Electron 22 构建线；参见 [Linux x64 打包](#linux-actions)。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
 每个目标都在 `apps/desktop/.desktop-build/targets/<target>/` 下持有自己的打包输入、已准备运行时、包集合、dsh 依赖树、pnpm 准备状态、未打包应用、更新元数据和最终产物。Electron 归档缓存继续由 `.desktop-build/downloads` 共享，因为每个归档文件名都包含版本、平台和架构，并且在解包前经过验证。目标构建绝不读取其他目标的可变准备状态。
+
+<a id="linux-actions"></a>
+
+## Linux x64 打包（Electron 22）
+
+Linux 是面向统信 UOS Desktop 20 Professional 1070（Debian 10 / glibc 2.28）的独立 Electron 22.3.27 构建线；macOS 与 Windows 保持 Electron 44。`pnpm run package:desktop:linux:x64:dir` 产出 `linux-unpacked/`，`scripts/linux-desktop-distribution/build.mjs` 再从同一棵树构建 `linux-amd64.deb` 与 `linux-x64-portable.tar.gz` 两个产物。随包 Host 与 CLI 使用独立 Node 24 运行时，绝不使用 Electron 内嵌的 Node 16。命令、系统库、沙箱处理、ABI 门禁与能力限制参见 [Linux 桌面发行包指南](../../../scripts/linux-desktop-distribution/README.zh.md)。
+
+`Package Desktop · Linux · x64 (Electron 22)` [手动 workflow](../../../.github/workflows/linux-desktop-package.yml) 在 `ubuntu-24.04` 上运行，在 `manylinux_2_28_x86_64` 容器内重编原生模块，并将两个产物、`SHA256SUMS`、`abi-report.json` 与诊断日志保留 14 天。它不发布 release tag 或更新 feed；该构建没有自动更新、代码签名与审批 Environment。Electron 22 已于 2023 年 10 月结束支持，仅用于此 Linux 目标。本地 SenseVoice 语音识别因其原生库要求 glibc 2.32 而被剔除，云端语音服务仍然可用。
 
 <a id="windows-actions"></a>
 

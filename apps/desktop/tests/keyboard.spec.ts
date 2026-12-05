@@ -116,7 +116,7 @@ function updateOverlayFixture(f: Awaited<ReturnType<typeof fixture>>) {
   })
   Object.assign(f.contents, { insertCSS: vi.fn(async () => 'blur'), removeInsertedCSS: vi.fn(async () => {}) })
   return () => {
-    const overlay = f.updateOverlays.create(parent as BrowserWindow, 'test-overlay-preload')
+    const overlay = f.updateOverlays.create(parent, 'test-overlay-preload')
     onTestFinished(() => { if (!overlay.isDestroyed()) overlay.destroy() })
     return overlay
   }

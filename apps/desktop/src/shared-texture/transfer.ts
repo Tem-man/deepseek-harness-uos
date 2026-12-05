@@ -6,6 +6,7 @@
  */
 import { sharedTexture, type WebFrameMain } from 'electron'
 import { DESKTOP_IPC } from '../ipc.ts'
+import { deferred } from '../deferred.ts'
 
 /** Main-local texture handle in Electron's platform form. */
 export type SharedTextureNativeHandle = { ioSurface: Buffer } | { ntHandle: Buffer }
@@ -78,7 +79,7 @@ export function sendSharedTexture(
     settle('released')
     throw error
   }
-  const delivery = Promise.withResolvers<void>()
+  const delivery = deferred<void>()
   let mainReleased = false
   let rendererReleased = false
   let settled = false

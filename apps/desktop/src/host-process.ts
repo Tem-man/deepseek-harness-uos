@@ -196,6 +196,8 @@ export interface DesktopHostProcessOptions {
   readonly inspectPort?: number | undefined
   /** Environment inherited by the Host and its plugin subprocesses. Defaults to the current process environment. */
   readonly environment?: NodeJS.ProcessEnv
+  /** Whether the Host runs on an Electron binary that needs ELECTRON_RUN_AS_NODE. Defaults to true. */
+  readonly electronNode?: boolean | undefined
   /** Dependency payload exposed to the profile as `DSH_PRIMARY_RUNTIME`. */
   readonly primaryRuntime?: string
   /** Bundled pnpm entry and Node launcher directory, scoped to package operations. */
@@ -267,7 +269,7 @@ export class DesktopHostProcess {
       ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
     ], {
       cwd: this.projectDir,
-      env: desktopNodeEnvironment(this.node, undefined, environment),
+      env: desktopNodeEnvironment(this.node, undefined, environment, this.options.electronNode ?? true),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = child

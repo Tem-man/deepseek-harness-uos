@@ -145,6 +145,21 @@ it('reports host paths of picked files only to the local application document', 
   }
 })
 
+it('reads File.path on Electron 22, which has no webUtils', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  const webUtils = electron.webUtils
+  Reflect.set(electron, 'webUtils', undefined)
+  try {
+    await import('../src/preload-app.ts')
+    const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === '__DSH_HOST_PATHS__')?.[1] as { pathFor(file: File): string }
+    const picked = Object.assign(new File(['x'], 'notes.md'), { path: '/home/me/notes.md' })
+    expect(api.pathFor(picked)).toBe('/home/me/notes.md')
+  } finally {
+    electron.webUtils = webUtils
+    vi.resetModules()
+  }
+})
+
 it.each(['dsh-app://app/', 'dsh-app://shell/plugin-manager.html', 'https://example.com/'])(
   'installs Windows appearance only for the application document (%s)', async (url) => {
     vi.stubGlobal('location', new URL(url))

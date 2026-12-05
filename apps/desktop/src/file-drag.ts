@@ -7,6 +7,7 @@ import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type NativeI
 import { resolveDragFileName, type DesktopFileSource, type FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { DESKTOP_IPC } from './ipc.ts'
 import { DragFiles } from './file-drag-files.ts'
+import { deferred } from './deferred.ts'
 
 interface LocalResource { readonly path: string; readonly size: number; readonly sha256: string }
 
@@ -52,7 +53,7 @@ async function verifiedVersion(resource: LocalResource, signal: AbortSignal): Pr
 
 async function cancellable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
-  const cancelled = Promise.withResolvers<never>()
+  const cancelled = deferred<never>()
   const abort = (): void => { cancelled.reject(signal.reason) }
   signal.addEventListener('abort', abort, { once: true })
   try { return await Promise.race([operation, cancelled.promise]) }

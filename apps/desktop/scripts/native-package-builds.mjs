@@ -36,6 +36,9 @@ export function matchingArchitecture(bytes, target) {
     return offset <= bytes.length - 6 && bytes.readUInt32LE(offset) === 0x4550
       && bytes.readUInt16LE(offset + 4) === (target.arch === 'arm64' ? 0xaa64 : 0x8664)
   }
+  if (target.platform === 'linux' && bytes.length >= 20 && bytes.readUInt32BE(0) === 0x7f454c46 && bytes[4] === 2) {
+    return bytes.readUInt16LE(18) === (target.arch === 'arm64' ? 0xb7 : 0x3e)
+  }
   return false
 }
 

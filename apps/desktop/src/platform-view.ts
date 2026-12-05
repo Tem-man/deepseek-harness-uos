@@ -1,10 +1,11 @@
 /** Isolated Platform documents owned by the desktop account lifetime. */
 import type { EventEmitter } from 'node:events'
 import { createHash, randomUUID } from 'node:crypto'
-import { WebContentsView, session, shell, type Session, type View, type WebFrameMain } from 'electron'
+import { session, shell, type Session, type WebFrameMain } from 'electron'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { mergePlatformCookies, platformClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-metadata'
 import { desktopClientMetadata } from './client-metadata.ts'
+import { createDesktopView, type DesktopView, type DesktopViewOwner } from './desktop-view.ts'
 
 import { PLATFORM_IPC, type PlatformLocale } from './platform-ipc.ts'
 
@@ -30,9 +31,8 @@ export function platformBounds(value: unknown): PlatformBounds {
   return result
 }
 
-type PlatformOwner = Pick<EventEmitter, 'on' | 'removeListener'> & {
+type PlatformOwner = Pick<EventEmitter, 'on' | 'removeListener'> & DesktopViewOwner & {
   webContents: Pick<EventEmitter, 'on' | 'removeListener'>
-  contentView: Pick<View, 'addChildView' | 'removeChildView'>
   isDestroyed(): boolean
 }
 
@@ -41,7 +41,7 @@ type PlatformSender = { sender: object; senderFrame: Pick<WebFrameMain, 'url'> |
 /** Native view and its credential snapshot are discarded together. */
 export class DesktopPlatformView {
   private account: PlatformSession | null = null
-  private view: WebContentsView | undefined
+  private view: DesktopView | undefined
   private owner: PlatformOwner | undefined
   private releaseOwner: (() => void) | undefined
   private generation = 0
@@ -55,7 +55,7 @@ export class DesktopPlatformView {
    * @param blocked - Whether shell policy or an update prompt prevents opening a product view.
    */
   constructor(private readonly preload: string, private readonly getLocale: () => PlatformLocale,
-    private readonly platform: 'darwin' | 'win32', private readonly blocked: (owner: PlatformOwner) => boolean) {}
+    private readonly platform: 'darwin' | 'win32' | 'linux', private readonly blocked: (owner: PlatformOwner) => boolean) {}
 
   /** @param next - private Host credentials; identity enrichment preserves an already open temporary document. */
   setSession(next: PlatformSession | null): void {
@@ -140,11 +140,11 @@ export class DesktopPlatformView {
       }
       callback({ requestHeaders: headers })
     })
-    const view = new WebContentsView({ webPreferences: {
+    const view = createDesktopView({
       session: browserSession, preload: this.preload, sandbox: true, contextIsolation: true,
       additionalArguments: [`--dsh-platform-origin=${account.origin}`],
       nodeIntegration: false, webSecurity: true,
-    } })
+    })
     this.view = view
     // External payment and documentation pages open without the embedded session or token.
     view.webContents.setWindowOpenHandler(({ url }) => {
@@ -168,7 +168,7 @@ export class DesktopPlatformView {
     view.webContents.on('preload-error', () => { if (this.view === view) this.close() })
     view.webContents.on('render-process-gone', () => { if (this.view === view) this.close() })
     view.setVisible(false)
-    owner.contentView.addChildView(view)
+    view.attach(owner)
     view.setBounds(bounds)
     try {
       const url = new URL(page === 'usage' ? '/usage' : '/top_up', account.origin)
@@ -223,7 +223,7 @@ export class DesktopPlatformView {
     const owner = this.owner
     this.owner = undefined
     if (view === undefined) return
-    if (owner !== undefined && !owner.isDestroyed()) owner.contentView.removeChildView(view)
+    if (owner !== undefined && !owner.isDestroyed()) view.detach(owner)
     const browserSession = view.webContents.session
     const destroyed = new Promise<void>((resolve) => {
       if (view.webContents.isDestroyed()) resolve()

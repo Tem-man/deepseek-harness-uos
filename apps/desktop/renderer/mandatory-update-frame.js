@@ -5,7 +5,14 @@ if (window.parent !== window && window.dshMandatoryUpdate === undefined) {
   let sequence = 0
   const listeners = new Set()
   const requests = new Map()
-  const initial = Promise.withResolvers()
+  // Chromium 108 (Electron 22) has no Promise.withResolvers.
+  const deferred = () => {
+    let resolve
+    let reject
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  const initial = deferred()
   const receive = event => {
     const message = event.data
     if (message?.type === 'dsh-mandatory-state' && message.state) {
@@ -33,7 +40,7 @@ if (window.parent !== window && window.dshMandatoryUpdate === undefined) {
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     action: (action, version, revision) => {
       const id = ++sequence
-      const request = Promise.withResolvers()
+      const request = deferred()
       requests.set(id, request)
       port.postMessage({ type: 'dsh-mandatory-action', id, action, version, revision })
       return request.promise

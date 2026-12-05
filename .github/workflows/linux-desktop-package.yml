@@ -1,4 +1,4 @@
-name: Package Web · Linux · x64
+name: Package Desktop · Linux · x64 (Electron 22)
 
 on:
   push:
@@ -27,6 +27,12 @@ on:
         type: string
         default: ''
         required: false
+      compression_level:
+        description: '归档压缩等级：3 打包较快，7 压缩更强'
+        type: choice
+        options: ['3', '7']
+        default: '3'
+        required: true
       portable:
         description: '同时产出免安装 tar.gz；关闭时只产出 deb'
         type: boolean
@@ -37,13 +43,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-web-package
+  group: linux-desktop-package
   cancel-in-progress: false
 
 jobs:
   package:
-    permissions:
-      contents: write
     outputs:
       version: ${{ steps.settings.outputs.version }}
     runs-on: ubuntu-24.04
@@ -52,7 +56,11 @@ jobs:
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode || 'build-number' }}
       PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
+      PACKAGE_LINUX_PORTABLE: ${{ inputs.portable || 'true' }}
+      PACKAGE_LINUX_COMPRESSION_LEVEL: ${{ inputs.compression_level || '3' }}
       DSH_PACKAGING_PRESET: ${{ inputs.preset || 'test' }}
+      DSH_DESKTOP_TARGET_PLATFORM: linux
+      DSH_DESKTOP_TARGET_ARCH: x64
       DSH_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v7.0.1
@@ -85,21 +93,42 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Resolve build version
         id: settings
-        run: node scripts/linux-web-distribution/prepare-linux-web-ci.mjs
-      - name: Check packaging configuration
-        run: node scripts/linux-web-distribution/build.mjs --check --version ${{ steps.settings.outputs.version }}
-      - name: Build deb and portable archive
+        run: node apps/desktop/scripts/prepare-linux-desktop-ci.mjs
+      # Prefetch electron-v22.3.27-linux-x64.zip into the target-owned cache that
+      # prepare:runtime reads; electronDist points electron-builder at the extracted tree.
+      - name: Download the Electron 22 runtime
+        run: pnpm --filter @deepseek-ai/dsh-desktop exec node scripts/download-linux-electron.mjs
+      - name: Check packaging configuration and toolchain
+        run: pnpm run package:desktop:linux:x64:check --build-version ${{ steps.settings.outputs.version }}
+      - name: Rebuild node-pty against glibc 2.28
+        run: bash scripts/prepare-linux-node-pty.sh
+      # Q15 path B: electron-builder only produces linux-unpacked/; the independent
+      # script produces the deb and the portable archive from that single tree.
+      - name: Build the unpacked Electron 22 directory
         env:
-          DSH_CLIENT_VERSION: ${{ steps.settings.outputs.version }}
+          DSH_DESKTOP_LINUX_COMPRESSION_LEVEL: ${{ steps.settings.outputs.compression }}
         run: |
           set -o pipefail
           mkdir -p dist
-          node scripts/linux-web-distribution/build.mjs --version ${{ steps.settings.outputs.version }} --out dist/linux-web/out 2>&1 | tee dist/linux-web-build.log
+          pnpm run package:desktop:linux:x64:dir --build-version ${{ steps.settings.outputs.version }} 2>&1 | tee dist/linux-desktop-build.log
+      - name: Package the deb, portable archive, ABI report and checksums
+        env:
+          DSH_DESKTOP_LINUX_COMPRESSION_LEVEL: ${{ steps.settings.outputs.compression }}
+        run: |
+          set -o pipefail
+          node scripts/linux-desktop-distribution/build.mjs --version ${{ steps.settings.outputs.version }} --deb --out dist/linux-desktop/out 2>&1 | tee -a dist/linux-desktop-build.log
+      - name: Assert deb metadata and artifact names
+        run: |
+          deb="dist/linux-desktop/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb"
+          test -f "$deb"
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | grep -E 'opt/DeepSeek Harness/(deepseek-harness|resources/app.asar)'
+          test "$(basename "$deb")" = "deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb"
       - name: Retain deb installer
         uses: actions/upload-artifact@v7.0.1
         with:
           name: deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb
-          path: dist/linux-web/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb
+          path: dist/linux-desktop/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-amd64.deb
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -109,7 +138,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz
-          path: dist/linux-web/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz
+          path: dist/linux-desktop/out/deepseek-harness-${{ steps.settings.outputs.version }}-linux-x64-portable.tar.gz
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -117,10 +146,10 @@ jobs:
       - name: Retain checksums and ABI report
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: linux-web-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-desktop-metadata-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist/linux-web/out/SHA256SUMS
-            dist/linux-web/abi-report.json
+            dist/linux-desktop/out/SHA256SUMS
+            dist/linux-desktop/abi-report.json
           if-no-files-found: warn
           retention-days: 14
       - name: Retain build diagnostics
@@ -128,33 +157,20 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: linux-web-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: linux-desktop-logs-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist/linux-web/abi-report.json
-            dist/linux-web-build.log
+            dist/linux-desktop/abi-report.json
+            dist/linux-desktop-build.log
+            apps/desktop/.desktop-build/packaging-runs/**/events.jsonl
           if-no-files-found: warn
           retention-days: 14
       - name: Surface build failure lines
         if: failure()
         run: |
-          echo "::group::linux-web-build.log (last 120 lines)"
-          tail -n 120 dist/linux-web-build.log 2>/dev/null || true
+          echo "::group::linux-desktop-build.log (last 120 lines)"
+          tail -n 120 dist/linux-desktop-build.log 2>/dev/null || true
           echo "::endgroup::"
-          if [ -f dist/linux-web-build.log ]; then
-            grep -E "Error:|ERR_|failed:|not found|ENOENT|exceed|command not found" dist/linux-web-build.log \
+          if [ -f dist/linux-desktop-build.log ]; then
+            grep -E "Error:|ERR_|failed:|not found|ENOENT|exceed|command not found|GLIBC_" dist/linux-desktop-build.log \
               | tail -n 25 | while IFS= read -r line; do echo "::error::${line:0:800}"; done || true
           fi
-      - name: Publish downloadable release assets
-        if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.settings.outputs.version }}
-        run: |
-          tag=linux-web-latest
-          gh release view "$tag" >/dev/null 2>&1 || \
-            gh release create "$tag" --title "Linux Web (latest)" \
-              --notes "Automated Linux x86_64 Web distribution build. See SHA256SUMS for integrity."
-          gh release upload "$tag" \
-            "dist/linux-web/out/deepseek-harness-$VERSION-linux-amd64.deb" \
-            "dist/linux-web/out/deepseek-harness-$VERSION-linux-x64-portable.tar.gz" \
-            "dist/linux-web/out/SHA256SUMS" --clobber

@@ -27,6 +27,8 @@ For retained self-hosted builds, use the [CI publication workflow](ci/README.md)
 
 Publication requires completed release artifacts and explicit operator authorization. Building an installer or downloading an Actions artifact does not publish it. Read the [release version rules](../packaging/README.md#release-versions) and retain the packaging evidence. Machine presets are for packaging, not upload/COS commands: unset `DSH_PACKAGING_PRESET` and provide the existing target dotenv upload configuration. The configuration and actual COS/CDN acceptance must be verified by the release operator.
 
+Linux x64 Electron 22 artifacts are not published through this guide: the [Linux desktop workflow](../../../.github/workflows/linux-desktop-package.yml) uploads unsigned deb and portable archives as Actions Artifacts only, with no release tag, update feed or COS destination. The manual and CI uploaders cover `mac-arm64`, `mac-x64` and `win-x64` exclusively.
+
 <a id="upload-updates"></a>
 
 ## Deployment and test release identity

@@ -9,6 +9,7 @@ import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
 import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
 import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { LINUX_ELECTRON_VERSION } from './linux-electron-version.mjs'
 import { packagingStep } from './packaging-step.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { prepareDesktopCli } from './prepare-cli.ts'
@@ -22,12 +23,16 @@ type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
 /** Extract the target Electron distribution and return its embedded Node version. */
 async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
   const require = createRequire(import.meta.url)
-  const { version } = require('electron/package.json') as { version: string }
+  const declared = require('electron/package.json') as { version: string }
+  // The Linux build downloads its own Electron 22 distribution so the main line keeps Electron 44.
+  const version = platform === 'linux' ? LINUX_ELECTRON_VERSION : declared.version
   const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
     () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
-  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
+  const executable = join(BUILD_PATHS.electron,
+    platform === 'win32' ? 'electron.exe' : platform === 'linux' ? 'electron' : 'Electron.app/Contents/MacOS/Electron')
+  if (platform === 'linux') chmodSync(executable, 0o755)
   return execFileSync(executable, ['-p', 'process.versions.node'], {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   }).trim()
@@ -64,6 +69,11 @@ async function main(): Promise<void> {
   } else {
     nodeVersion = await prepareElectron(target)
     await preparePrimary()
+  }
+  if (target.platform === 'linux') {
+    // The Linux shell starts the Host with the independent Node 24 runtime, not Electron 22's embedded Node.
+    nodeVersion = execFileSync(join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'node', 'bin', 'node'),
+      ['-p', 'process.versions.node'], { encoding: 'utf8' }).trim()
   }
   const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
   if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')

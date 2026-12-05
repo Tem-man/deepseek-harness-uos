@@ -1,0 +1,12 @@
+#!/bin/sh
+# Remove only the CLI link this package created.
+set -e
+link=/usr/bin/dsh
+if [ -L "$link" ]; then
+  case "$(readlink "$link")" in
+    "/opt/DeepSeek Harness/"*) rm -f "$link" ;;
+  esac
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications 2>/dev/null || true
+fi

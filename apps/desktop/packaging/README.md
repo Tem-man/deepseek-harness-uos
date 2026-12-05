@@ -15,6 +15,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 - [Choose a build path](#choose-a-build)
 - [Release versions](#release-versions)
 - [Configuration and local builds](#configuration-and-local-builds)
+- [Linux x64 packaging (Electron 22)](#linux-actions)
 - [Windows Actions packaging](#windows-actions)
 - [macOS self-hosted packaging](#macos-actions)
 - [Unsigned Windows test installer](#unsigned-windows-test-installer)
@@ -95,13 +96,24 @@ Release automation uses fixed target commands so runtime preparation, dsh prepar
 pnpm run package:desktop:mac:arm64
 pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
+pnpm run package:desktop:linux:x64:check
+pnpm run package:desktop:linux:x64:dir
+pnpm run package:desktop:linux:x64:portable
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. Linux is not a supported Desktop release target.
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. The Linux x64 command requires a Linux x64 build host and produces a separate Electron 22 line for UOS 20 1070; see [Linux x64 packaging](#linux-actions).
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 
 Each target owns its packed package inputs, prepared runtime, package set, dsh tree, pnpm preparation state, unpacked application, update metadata, and final artifacts under `apps/desktop/.desktop-build/targets/<target>/`. The Electron archive cache remains shared under `.desktop-build/downloads` because every archive name includes its version, platform, and architecture and is verified before extraction. A target build never consumes another target's mutable preparation state.
+
+<a id="linux-actions"></a>
+
+## Linux x64 packaging (Electron 22)
+
+Linux is a separate Electron 22.3.27 build line for UOS Desktop 20 Professional 1070 (Debian 10 / glibc 2.28); macOS and Windows keep Electron 44. `pnpm run package:desktop:linux:x64:dir` produces `linux-unpacked/`, and `scripts/linux-desktop-distribution/build.mjs` builds the `linux-amd64.deb` and `linux-x64-portable.tar.gz` artifacts from that one tree. The bundled Host and CLI use the independent Node 24 runtime, never Electron's embedded Node 16. See [the Linux desktop distribution guide](../../../scripts/linux-desktop-distribution/README.md) for commands, system libraries, sandbox handling, the ABI gate and capability limits.
+
+The `Package Desktop · Linux · x64 (Electron 22)` [manual workflow](../../../.github/workflows/linux-desktop-package.yml) runs on `ubuntu-24.04`, rebuilds native modules in a `manylinux_2_28_x86_64` container, and retains both artifacts, `SHA256SUMS`, `abi-report.json` and diagnostics for 14 days. It publishes no release tag or update feed; these builds have no automatic updater, no code signature and no approval Environment. Electron 22 reached end of life in October 2023 and is used only for this Linux target. Local SenseVoice speech recognition is excluded because its native library requires glibc 2.32; the cloud speech provider remains available.
 
 <a id="windows-actions"></a>
 

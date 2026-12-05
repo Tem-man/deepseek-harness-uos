@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
 import type { DesktopLocale } from './locale.ts'
+import { deferred } from './deferred.ts'
 
 /** Packaged placeholder document; it is the window's first document and needs no network. */
 const LOGIN_LOADING_PAGE = 'renderer/policy-login-loading.html'
@@ -68,7 +69,7 @@ export class DesktopPolicyTestAuth {
   login(): Promise<DesktopPolicyLoginResult> {
     if (this.disposed) return Promise.resolve('cancelled')
     if (this.pending !== undefined) { this.focus(); return this.pending }
-    const result = Promise.withResolvers<DesktopPolicyLoginResult>()
+    const result = deferred<DesktopPolicyLoginResult>()
     const parent = this.parent()
     const window = new BrowserWindow({ width: 720, height: 760, ...(parent === undefined ? {} : { parent }),
       title: this.locale.messages.policyLoginTitle, autoHideMenuBar: true,

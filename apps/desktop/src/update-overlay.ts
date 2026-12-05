@@ -1,6 +1,7 @@
 /** Isolated update documents share their owner's native window and input lifetime. */
-import { WebContentsView, type BrowserWindow, type WebContents, type View } from 'electron'
+import type { BrowserWindow, WebContents } from 'electron'
 import type { EventEmitter } from 'node:events'
+import { createDesktopView, type DesktopViewOwner } from './desktop-view.ts'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 
 /** Main-owned document with no independent native window or activation state. */
@@ -17,9 +18,8 @@ export interface DesktopUpdateOverlay {
 }
 
 type UpdateOwner = Pick<BrowserWindow, 'getContentBounds' | 'isDestroyed' | 'isFocused'>
-  & Pick<EventEmitter, 'on' | 'once' | 'off'> & {
+  & Pick<EventEmitter, 'on' | 'once' | 'off'> & DesktopViewOwner & {
     readonly webContents: Pick<EventEmitter, 'prependListener' | 'off'> & Pick<WebContents, 'focus'>
-    readonly contentView: Pick<View, 'addChildView' | 'removeChildView'>
   }
 
 /** Tracks isolated update views and each owner's keyboard-blocking revision. */
@@ -38,9 +38,9 @@ export class DesktopUpdateOverlays {
    * @returns Document attached inside the owner, without showing or activating a native window.
    */
   create(parent: UpdateOwner, preload: string): DesktopUpdateOverlay {
-    const view = new WebContentsView({ webPreferences: {
+    const view = createDesktopView({
       preload, contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
-    } })
+    })
     const ownerContents = parent.webContents
     const contents = view.webContents
     const input = this.inputs.get(parent) ?? { revision: 0, active: 0, get blocked() { return this.active > 0 } }
@@ -63,12 +63,12 @@ export class DesktopUpdateOverlays {
       ownerContents.off('before-input-event', block)
       input.active--; input.revision++
       if (!parent.isDestroyed()) {
-        parent.contentView.removeChildView(view)
+        view.detach(parent)
         if (parent.isFocused()) ownerContents.focus()
       }
     }
     view.setBackgroundColor('#00000000')
-    parent.contentView.addChildView(view)
+    view.attach(parent)
     resize()
     parent.on('resize', resize)
     parent.on('focus', focus)
