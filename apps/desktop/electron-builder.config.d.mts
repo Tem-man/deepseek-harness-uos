@@ -50,6 +50,8 @@ export interface DesktopElectronBuilderConfig {
   readonly linux?: {
     readonly category: string
     readonly target: readonly string[]
+    /** Without this, LinuxPackager names the binary after the sanitized package name. */
+    readonly executableName: string
     readonly icon: string
     readonly desktop: { readonly entry: Record<string, string> }
     readonly maintainer: string
