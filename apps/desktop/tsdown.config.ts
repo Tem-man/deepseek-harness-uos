@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { repositoryClientBuildEnvironment, resolveClientBuildEnvironment } from '../../scripts/client-build-environment.ts'
-import { packagedImportsPlugin } from './scripts/desktop-bundle-imports.mjs'
+import { commonJsMainProcessImports, importPackageName, packagedImportsPlugin } from './scripts/desktop-bundle-imports.mjs'
+import { ELECTRON22_MAIN, ELECTRON22_WORKER, electron22BundleOptions } from './scripts/desktop-electron22-bundles.mjs'
 
 // This config runs after the workspace tsdown pass, not inside it: the main bundle inlines
 // workspace devDependencies from their lib/ output, which the concurrent workspace pass does
@@ -19,6 +20,18 @@ const mainProcessImports = { packages: new Set(['electron', ...Object.keys(manif
  * (Electron: Process Sandboxing, "Preload scripts").
  */
 const preloadImports = { packages: new Set(['electron', 'events', 'timers', 'url']), nodeBuiltins: false }
+/** The CommonJS main bundle inlines the ESM workspace dependencies; only require()-able ones stay external. */
+const commonJsMain = commonJsMainProcessImports(manifest.dependencies, name => JSON.parse(
+  readFileSync(new URL(`./node_modules/${name}/package.json`, import.meta.url), 'utf8')) as {
+    type?: unknown
+    main?: unknown
+    exports?: unknown
+  })
+/**
+ * Electron 22 loads the application entry with `require()` and has no ESM loader, so the Linux
+ * line packages CommonJS copies of the main bundle and the report Worker.
+ */
+const electron22Bundle = electron22BundleOptions()
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -96,6 +109,24 @@ export default defineConfig([
     dts: false,
     clean: false,
     deps: { neverBundle: ['electron'] },
+  },
+  {
+    ...electron22Bundle,
+    entry: [ELECTRON22_MAIN.entry],
+    plugins: [packagedImportsPlugin(commonJsMain.policy)],
+    define: clientVersionDefine,
+    deps: {
+      neverBundle: ['electron'],
+      // tsdown matches an entry by whole specifier, so a subpath import needs its package name.
+      alwaysBundle: id => commonJsMain.alwaysBundle.includes(importPackageName(id)),
+    },
+  },
+  {
+    ...electron22Bundle,
+    entry: [ELECTRON22_WORKER.entry],
+    plugins: [packagedImportsPlugin({ packages: new Set(), nodeBuiltins: true })],
+    // The standalone worker has no node_modules; inline even production dependencies.
+    deps: { alwaysBundle: ['@deepseek-ai/dsh-atomic-write', '@deepseek-ai/dsh-error'] },
   },
   ...(['preload-app', 'preload-welcome', 'preload-platform-account', 'preload-mandatory', 'preload-update-dialog'] as const).map(name => ({
     // Sandboxed Electron preloads run as CommonJS even though the application package is ESM.

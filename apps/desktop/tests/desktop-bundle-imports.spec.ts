@@ -4,10 +4,13 @@ import { join } from 'node:path'
 import { Rolldown } from 'tsdown'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
+  commonJsMainProcessImports,
   importPackageName,
   isBareSpecifier,
+  isRequireableDependency,
   packagedImportsPlugin,
   unpackagedImports,
+  workspaceDependencyNames,
   type BundleImportPolicy,
 } from '../scripts/desktop-bundle-imports.mjs'
 
@@ -54,6 +57,45 @@ describe('desktop bundle imports', () => {
       '@deepseek-ai/dsh-home-paths',
       'electron',
     ], MAIN)).toEqual(['@deepseek-ai/dsh-home-paths', 'ws'])
+  })
+})
+
+describe('CommonJS main imports', () => {
+  const dependencies = {
+    'electron-updater': '^6.8.9',
+    semver: '^7.8.5',
+    ws: '^8.21.3',
+    '@deepseek-ai/dsh-api-gateway': 'workspace:*',
+    '@deepseek-ai/dsh-error': 'workspace:*',
+    '@deepseek-ai/cordis': 'workspace:~',
+  }
+
+  it('names the workspace dependencies a CommonJS bundle must inline', () => {
+    expect(workspaceDependencyNames(dependencies))
+      .toEqual(['@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-error', '@deepseek-ai/cordis'])
+  })
+
+  it('leaves require()-able third-party dependencies external and inlines the workspace ones', () => {
+    const { policy, alwaysBundle } = commonJsMainProcessImports(dependencies, () => ({ main: 'index.js' }))
+    expect([...policy.packages]).toEqual(['electron', 'electron-updater', 'semver', 'ws'])
+    expect(policy.nodeBuiltins).toBe(true)
+    expect(alwaysBundle).toEqual(['@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-error', '@deepseek-ai/cordis'])
+  })
+
+  it('rejects a third-party dependency require() cannot load', () => {
+    expect(() => commonJsMainProcessImports({ ...dependencies, 'esm-only': '^1.0.0' },
+      name => name === 'esm-only' ? { type: 'module', main: 'index.js' } : { main: 'index.js' }))
+      .toThrow(/esm-only cannot be loaded with require\(\)/u)
+  })
+
+  it.each([
+    ['a package without a module type', { main: 'index.js' }, true],
+    ['an ESM package whose main entry is CommonJS', { type: 'module', main: './dist/index.cjs' }, true],
+    ['an ESM package with a require condition', { type: 'module', exports: { '.': { require: './index.cjs', import: './index.js' } } }, true],
+    ['an ESM package with a require condition on a subpath', { type: 'module', exports: { './protocol': [{ require: './protocol.cjs' }] } }, true],
+    ['an ESM package that publishes only import entries', { type: 'module', exports: { '.': { import: './index.js' } } }, false],
+  ])('reports require()-ability of %s', (_name, manifest, requireable) => {
+    expect(isRequireableDependency(manifest)).toBe(requireable)
   })
 })
 

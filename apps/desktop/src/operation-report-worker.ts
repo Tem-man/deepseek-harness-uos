@@ -27,10 +27,19 @@ const cancel = (message: unknown): void => {
   if (message === 'cancel') cancellation.abort()
 }
 parentPort?.on('message', cancel)
-try {
-  const appended = await appendOperationReport(input.reportPath, input.directory, input.limits, cancellation.signal, input.journal)
-  parentPort?.postMessage(appended)
-} finally {
-  parentPort?.off('message', cancel)
-  parentPort?.close()
+/**
+ * Collect the history and answer the parent. The Electron 22 line bundles this Worker as
+ * CommonJS, which cannot carry top-level await, so the collection starts from an ordinary call.
+ * A rejection stays unhandled, which the Worker reports as an error the way a rejected module
+ * evaluation did.
+ */
+async function collect(): Promise<void> {
+  try {
+    const appended = await appendOperationReport(input.reportPath, input.directory, input.limits, cancellation.signal, input.journal)
+    parentPort?.postMessage(appended)
+  } finally {
+    parentPort?.off('message', cancel)
+    parentPort?.close()
+  }
 }
+void collect()

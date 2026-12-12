@@ -37,6 +37,38 @@ export function isBareSpecifier(id: string): boolean
 export function unpackagedImports(imports: readonly string[], policy: BundleImportPolicy): string[]
 
 /**
+ * Package names a manifest declares through the workspace protocol, i.e. the
+ * repository's own packages, which are ESM and cannot be loaded with `require()`.
+ * @param dependencies - Manifest dependency ranges.
+ * @returns Workspace dependency names in manifest order.
+ */
+export function workspaceDependencyNames(dependencies: Record<string, string>): string[]
+
+/**
+ * Whether `require()` can load one installed dependency on Node 16, which has
+ * no `require(esm)`. A package that declares `"type": "module"` stays
+ * requireable only through an explicit CommonJS entry: a `.cjs` `main` field or
+ * a `require` condition in its `exports` map.
+ * @param manifest - The dependency's package.json.
+ * @returns True when `require()` can load the package.
+ */
+export function isRequireableDependency(manifest: { type?: unknown; main?: unknown; exports?: unknown }): boolean
+
+/**
+ * Import policy of the CommonJS main bundle Electron 22 starts with `require()`:
+ * workspace dependencies are inlined because they are ESM, and every
+ * third-party dependency must stay loadable without an ESM loader.
+ * @param dependencies - Manifest dependency ranges.
+ * @param readManifest - Reads one installed dependency's package.json.
+ * @returns What the bundle may leave external and what it must inline.
+ * @throws Error naming every third-party dependency `require()` cannot load, before the bundle is written.
+ */
+export function commonJsMainProcessImports(
+  dependencies: Record<string, string>,
+  readManifest: (name: string) => { type?: unknown; main?: unknown; exports?: unknown },
+): { policy: BundleImportPolicy; alwaysBundle: string[] }
+
+/**
  * Rolldown plugin that fails a bundle whose external imports the packaged
  * application cannot resolve. The failure names the importing module and every
  * offending specifier, and no output is written.

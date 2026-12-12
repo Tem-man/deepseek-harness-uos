@@ -111,7 +111,7 @@ macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../
 
 ## Linux x64 打包（Electron 22）
 
-Linux 是面向统信 UOS Desktop 20 Professional 1070（Debian 10 / glibc 2.28）的独立 Electron 22.3.27 构建线；macOS 与 Windows 保持 Electron 44。`pnpm run package:desktop:linux:x64:dir` 产出 `linux-unpacked/`，`scripts/linux-desktop-distribution/build.mjs` 再从同一棵树构建 `linux-amd64.deb` 与 `linux-x64-portable.tar.gz` 两个产物。随包 Host 与 CLI 使用独立 Node 24 运行时，绝不使用 Electron 内嵌的 Node 16。命令、系统库、沙箱处理、ABI 门禁与能力限制参见 [Linux 桌面发行包指南](../../../scripts/linux-desktop-distribution/README.zh.md)。
+Linux 是面向统信 UOS Desktop 20 Professional 1070（Debian 10 / glibc 2.28）的独立 Electron 22.3.27 构建线；macOS 与 Windows 保持 Electron 44。`pnpm run package:desktop:linux:x64:dir` 产出 `linux-unpacked/`，`scripts/linux-desktop-distribution/build.mjs` 再从同一棵树构建 `linux-amd64.deb` 与 `linux-x64-portable.tar.gz` 两个产物。随包 Host 与 CLI 使用独立 Node 24 运行时，绝不使用 Electron 内嵌的 Node 16。Electron 22 以 `require()` 启动应用且没有 ESM 加载器，因此这条线用 `lib/electron22` 下的 CommonJS 主进程与诊断 Worker bundle 取代 ESM 版本，并在应用清单中声明 `"type": "commonjs"`；参见[内置工作区依赖](../README.zh.md#bundled-workspace-dependencies)。命令、系统库、沙箱处理、ABI 门禁与能力限制参见 [Linux 桌面发行包指南](../../../scripts/linux-desktop-distribution/README.zh.md)。
 
 `Package Desktop · Linux · x64 (Electron 22)` [手动 workflow](../../../.github/workflows/linux-desktop-package.yml) 在 `ubuntu-24.04` 上运行，在 `manylinux_2_28_x86_64` 容器内重编原生模块，并将两个产物、`SHA256SUMS`、`abi-report.json` 与诊断日志保留 14 天。它不发布 release tag 或更新 feed；该构建没有自动更新、代码签名与审批 Environment。Electron 22 已于 2023 年 10 月结束支持，仅用于此 Linux 目标。本地 SenseVoice 语音识别因其原生库要求 glibc 2.32 而被剔除，云端语音服务仍然可用。
 

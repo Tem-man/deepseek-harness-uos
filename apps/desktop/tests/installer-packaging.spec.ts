@@ -60,6 +60,10 @@ describe('installer preparation preserves application dependencies', () => {
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
       expect(aboutIcon).toBeDefined()
       expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon-windows.png', import.meta.url)))
+      // Electron 44 loads the ESM application entry, so the packaged manifest stays a module.
+      expect(config.extraMetadata).not.toHaveProperty('type')
+      expect(config.files).toContain('lib/main.js')
+      expect(config.files).toContain('lib/operation-report-worker.js')
       // Only the Windows package carries the tray bitmaps; macOS keeps the Dock.
       const trayIcon = config.extraResources.find(resource => resource.to === 'tray.ico')
       if (platform === 'win32') {
@@ -133,6 +137,11 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.linux?.executableName).toBe('deepseek-harness')
     expect(config.publish).toBeNull()
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+    // Electron 22 starts the application with require(), so the package carries CommonJS bundles.
+    expect(config.extraMetadata).toHaveProperty('type', 'commonjs')
+    expect(config.files).toContainEqual({ from: 'lib/electron22', to: 'lib', filter: ['main.js', 'operation-report-worker.js'] })
+    expect(config.files).not.toContain('lib/main.js')
+    expect(config.files).not.toContain('lib/operation-report-worker.js')
     const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
     expect(readFileSync(aboutIcon!.from)).toEqual(readFileSync(new URL('../resources/icon.png', import.meta.url)))
     // The plain Node 24 Host cannot read ASAR, so the complete dsh tree is an external resource.

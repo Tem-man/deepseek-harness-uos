@@ -66,6 +66,67 @@ export function unpackagedImports(imports, policy) {
 }
 
 /**
+ * Package names a manifest declares through the workspace protocol, i.e. the
+ * repository's own packages, which are ESM and cannot be loaded with `require()`.
+ * @param {Record<string, string>} dependencies - Manifest dependency ranges.
+ * @returns {string[]} Workspace dependency names in manifest order.
+ */
+export function workspaceDependencyNames(dependencies) {
+  return Object.entries(dependencies)
+    .filter(([, range]) => range.startsWith('workspace:'))
+    .map(([name]) => name)
+}
+
+/**
+ * Whether `require()` can load one installed dependency on Node 16, which has
+ * no `require(esm)`. A package that declares `"type": "module"` stays
+ * requireable only through an explicit CommonJS entry: a `.cjs` `main` field or
+ * a `require` condition in its `exports` map.
+ * @param {{ type?: unknown, main?: unknown, exports?: unknown }} manifest - The dependency's package.json.
+ * @returns {boolean} True when `require()` can load the package.
+ */
+export function isRequireableDependency(manifest) {
+  if (manifest.type !== 'module') return true
+  if (typeof manifest.main === 'string' && manifest.main.endsWith('.cjs')) return true
+  return hasRequireCondition(manifest.exports)
+}
+
+/**
+ * @param {unknown} exports - One `exports` map value.
+ * @returns {boolean} Whether any branch of it names the `require` condition or a `.cjs` file.
+ */
+function hasRequireCondition(exports) {
+  if (typeof exports === 'string') return exports.endsWith('.cjs')
+  if (Array.isArray(exports)) return exports.some(hasRequireCondition)
+  if (typeof exports === 'object' && exports !== null) {
+    return Object.hasOwn(exports, 'require') || Object.values(exports).some(hasRequireCondition)
+  }
+  return false
+}
+
+/**
+ * Import policy of the CommonJS main bundle Electron 22 starts with `require()`:
+ * workspace dependencies are inlined because they are ESM, and every
+ * third-party dependency must stay loadable without an ESM loader.
+ * @param {Record<string, string>} dependencies - Manifest dependency ranges.
+ * @param {(name: string) => { type?: unknown, main?: unknown, exports?: unknown }} readManifest - Reads one installed dependency's package.json.
+ * @returns {{ policy: BundleImportPolicy, alwaysBundle: string[] }} What the bundle may leave external and what it must inline.
+ * @throws Error naming every third-party dependency `require()` cannot load, before the bundle is written.
+ */
+export function commonJsMainProcessImports(dependencies, readManifest) {
+  const alwaysBundle = workspaceDependencyNames(dependencies)
+  const external = Object.keys(dependencies).filter(name => !alwaysBundle.includes(name))
+  const notRequireable = external.filter(name => !isRequireableDependency(readManifest(name)))
+  if (notRequireable.length > 0) {
+    throw new Error(
+      `desktop bundle: ${notRequireable.join(', ')} cannot be loaded with require() by the CommonJS main bundle Electron 22 starts; `
+      + 'bundle it into the main process or depend on a package that publishes a CommonJS entry.',
+    )
+  }
+  return { policy: { packages: new Set(['electron', ...external]), nodeBuiltins: true }, alwaysBundle }
+}
+
+/**
  * Rolldown plugin that fails a bundle whose external imports the packaged
  * application cannot resolve. The failure names the importing module and every
  * offending specifier, and no output is written.

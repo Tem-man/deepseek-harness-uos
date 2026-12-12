@@ -120,6 +120,8 @@ export function createElectronBuilderConfig(
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
+      // Electron 22 starts the application with require(), so its packaged manifest must not declare ESM.
+      ...(packagesLinux ? { type: 'commonjs' } : {}),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
@@ -148,8 +150,12 @@ export function createElectronBuilderConfig(
       return true
     },
     files: [
-      'lib/main.js',
-      'lib/operation-report-worker.js',
+      // Electron 22 has no ESM loader, so the Linux line packages the CommonJS bundles from
+      // `lib/electron22` under the names the shell resolves beside itself, without the ESM copies.
+      ...(packagesLinux
+        ? [{ from: 'lib/electron22', to: 'lib', filter: ['main.js', 'operation-report-worker.js'] },
+          '!lib/main.js', '!lib/operation-report-worker.js']
+        : ['lib/main.js', 'lib/operation-report-worker.js']),
       'lib/welcome/**/*',
       'lib/preload-app.cjs',
       'lib/preload-mandatory.cjs',
