@@ -129,6 +129,8 @@ describe('installer preparation preserves application dependencies', () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer' }, 'linux', 'x64')
     expect(config.linux?.target).toEqual(['dir'])
+    // LinuxPackager otherwise names the binary after the sanitized package name, which no launcher expects.
+    expect(config.linux?.executableName).toBe('deepseek-harness')
     expect(config.publish).toBeNull()
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
     const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')

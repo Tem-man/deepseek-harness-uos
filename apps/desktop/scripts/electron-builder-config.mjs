@@ -278,6 +278,10 @@ export function createElectronBuilderConfig(
       // Q15 path B: electron-builder only produces linux-unpacked/; the independent
       // distribution script builds the deb and the portable archive from that one tree.
       target: ['dir'],
+      // LinuxPackager names the binary after the package `name` (`@deepseek-ai/dsh-desktop`
+      // sanitized to `@deepseek-aidsh-desktop`) unless this is set, while run.sh, the .desktop
+      // entries and the deb assertion all launch `deepseek-harness`.
+      executableName: 'deepseek-harness',
       icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
       desktop: {
         entry: {
